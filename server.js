@@ -99,7 +99,7 @@ async function seedDatabase() {
       },
       {
         name: 'Maheshi herath',
-        email: 'Maheshiiherath35@gmail.com',
+        email: 'Maheshi@example.com',
         password: process.env.ADMIN2_PASSWORD || 'PMD1512hmp#@qc',
         role: 'admin'
       }
