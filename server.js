@@ -66,7 +66,7 @@ async function seedDatabase() {
 
     await User.findOneAndUpdate(
       { email: 'Maheshiiherath35@gmail.com' },
-      { name: 'Maheshi herath', email: 'Maheshi@example.com', password: 'PMD1512hmp#@qc', role: 'admin' },
+      { name: 'Maheshi herath', email: 'Maheshiiherath35@gmail.com', password: 'PMD1512hmp#@qc', role: 'admin' },
       { upsert: true, new: true }
     );
 
@@ -731,7 +731,7 @@ app.get('/', (req, res) => {
                 document.getElementById('authToggleText').innerText = isRegisterMode ? 'Already have an account?' : "Don't have an account?";
               
                 if (isRegisterMode) {
-                    document.getElementById('authEmail').placeholder = 'Maheshi@example.gmail.com';
+                    document.getElementById('authEmail').placeholder = 'Maheshiexample@gmail.com';
                     if(document.getElementById('regName')) document.getElementById('regName').placeholder = 'Dinidu ravishka';
                 } else {
                     document.getElementById('authEmail').placeholder = 'Dinidu ravishka';
