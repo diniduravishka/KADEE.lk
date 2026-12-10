@@ -287,7 +287,7 @@ app.post('/api/login', async function (req, res) {
         requiresSecurityVerification: true,
         requestId: requestId,
         ownerPhone: OWNER_APPROVAL_PHONE,
-        messageToOwner: 'KADEE.LK SECURITY ALERT: Admin "' + user.name + '" (' + user.email + ') is trying to log in. Allow login? (OK / Cancel)',
+        messageToOwner: 'Message sent to ' + OWNER_APPROVAL_PHONE + ': Admin "' + user.name + '" (' + user.email + ') is trying to log in to KADEE.LK. Allow login? (OK / Cancel)',
         user: safeUser
       });
     }
@@ -297,36 +297,6 @@ app.post('/api/login', async function (req, res) {
     console.error('Login error:', err);
     res.status(500).json({ error: 'Login failed' });
   }
-});
-
-app.post('/api/admin/enroll-face', async function (req, res) {
-  try {
-    const email = req.body.email;
-    const descriptor = req.body.descriptor;
-    if (!email || !Array.isArray(descriptor) || descriptor.length === 0) {
-      return res.status(400).json({ error: 'Valid face data is required.' });
-    }
-    const updated = await User.findOneAndUpdate(
-      { email: String(email).toLowerCase(), role: 'admin' },
-      { faceDescriptor: descriptor },
-      { new: true }
-    );
-    if (!updated) return res.status(404).json({ error: 'Admin account not found.' });
-    res.json({ success: true, message: 'Admin Face ID registered successfully!' });
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to enroll Face ID.' });
-  }
-});
-
-app.post('/api/admin/verify-face', function (req, res) {
-  const requestId = req.body.requestId;
-  const verified = req.body.verified;
-  const reqObj = approvalRequests.get(requestId);
-  if (!reqObj) return res.status(404).json({ error: 'Verification session expired.' });
-  reqObj.faceVerified = Boolean(verified);
-  if (!verified) reqObj.decision = 'rejected';
-  approvalRequests.set(requestId, reqObj);
-  res.json({ success: true, request: reqObj });
 });
 
 app.post('/api/admin/owner-decision', function (req, res) {
@@ -342,8 +312,8 @@ app.post('/api/admin/owner-decision', function (req, res) {
     success: true,
     decision: reqObj.decision,
     message: approved
-      ? 'Approved for ' + OWNER_APPROVAL_PHONE + '. Admin can now enter.'
-      : 'Cancelled/Rejected for ' + OWNER_APPROVAL_PHONE + '. Admin login blocked!'
+      ? 'Approved by ' + OWNER_APPROVAL_PHONE + '. Admin can now enter.'
+      : 'Cancelled by ' + OWNER_APPROVAL_PHONE + '. Admin login blocked!'
   });
 });
 
@@ -380,7 +350,7 @@ app.post('/api/products', async function (req, res) {
       description: description || 'Verified genuine product on KADEE.LK.',
       stock: Number(stock) || 20,
       isFlashDeal: Boolean(isFlashDeal),
-      sellerEmail: sellerEmail || 'seller@kadee.lk'
+      sellerEmail: String(sellerEmail || 'seller@kadee.lk').toLowerCase()
     });
     await newProduct.save();
     res.json({ success: true, message: 'Product added successfully!', product: newProduct });
@@ -487,13 +457,36 @@ app.post('/api/support', async function (req, res) {
 
 app.get('/api/admin/stats', async function (req, res) {
   try {
-    const totalUsers = await User.countDocuments();
-    const buyerCount = await User.countDocuments({ role: 'buyer' });
-    const sellerCount = await User.countDocuments({ role: 'seller' });
-    const adminCount = await User.countDocuments({ role: 'admin' });
-    const products = await Product.find({});
+    const users = await User.find({}, { password: 0, faceDescriptor: 0 }).sort({ date: -1 });
+    const buyers = users.filter(function (u) { return u.role === 'buyer'; });
+    const sellers = users.filter(function (u) { return u.role === 'seller'; });
+    const admins = users.filter(function (u) { return u.role === 'admin'; });
+
+    const products = await Product.find({}).sort({ createdAt: -1 });
     const orders = await Order.find({}).sort({ date: -1 });
     const tickets = await SupportTicket.find({}).sort({ date: -1 });
+
+    const sellersWithItems = sellers.map(function (s) {
+      const sEmail = String(s.email || '').toLowerCase();
+      const sItems = products.filter(function (p) {
+        return String(p.sellerEmail || '').toLowerCase() === sEmail;
+      });
+      return {
+        _id: s._id,
+        name: s.name,
+        email: s.email,
+        phone: s.phone || 'Not provided',
+        items: sItems.map(function (item) {
+          return {
+            _id: item._id,
+            title: item.title,
+            price: Number(item.price) || 0,
+            category: item.category,
+            stock: item.stock
+          };
+        })
+      };
+    });
 
     const grossSales = orders
       .filter(function (o) { return o.status !== 'Cancelled'; })
@@ -507,10 +500,12 @@ app.get('/api/admin/stats', async function (req, res) {
       }, 0);
 
     res.json({
-      totalUsers: totalUsers,
-      buyerCount: buyerCount,
-      sellerCount: sellerCount,
-      adminCount: adminCount,
+      totalUsers: users.length,
+      buyerCount: buyers.length,
+      sellerCount: sellers.length,
+      adminCount: admins.length,
+      buyers: buyers,
+      sellers: sellersWithItems,
       productCount: products.length,
       grossSales: grossSales,
       ownerIncome: ownerIncome,
@@ -570,12 +565,12 @@ app.get('/', function (req, res) {
 '        KADEE<span class="gold-text">.LK</span>' +
 '      </a>' +
 
-'      <div class="flex-1 max-w-2xl relative hidden md:flex" id="searchBarContainer">' +
-'        <input type="search" id="searchInput" onkeyup="if(event.key===\'Enter\') searchProducts()" autocomplete="off" placeholder="Search mobiles, fashion, electronics, deals..." class="w-full py-3 px-5 rounded-l-xl text-gray-900 focus:outline-none shadow-inner font-medium" />' +
+'      <form onsubmit="event.preventDefault(); searchProducts();" autocomplete="off" class="flex-1 max-w-2xl relative hidden md:flex" id="searchBarContainer">' +
+'        <input type="text" id="searchInput" name="kadee_product_search" onkeyup="if(event.key===\'Enter\') searchProducts()" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search mobiles, fashion, electronics, deals..." class="w-full py-3 px-5 rounded-l-xl text-gray-900 focus:outline-none shadow-inner font-medium" />' +
 '        <button type="button" onclick="searchProducts()" class="gold-bg px-7 py-3 rounded-r-xl font-extrabold hover:opacity-90 transition shadow cursor-pointer">' +
 '          <i class="fa-solid fa-search"></i>' +
 '        </button>' +
-'      </div>' +
+'      </form>' +
 
 '      <div class="flex items-center space-x-3 md:space-x-5">' +
 '        <button type="button" id="wishlistBtn" onclick="openWishlistModal()" class="relative bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer" title="Wishlist">' +
@@ -616,6 +611,7 @@ app.get('/', function (req, res) {
 '    </div>' +
 '  </nav>' +
 
+'  <!-- ADMIN PANEL -->' +
 '  <div id="adminDirectDashboard" class="hidden container mx-auto px-4 md:px-6 my-8 text-gray-900">' +
 '    <div class="bg-white p-6 md:p-8 rounded-3xl shadow-2xl border-2 border-amber-500">' +
 '      <div class="flex flex-wrap justify-between items-center mb-6 pb-4 border-b gap-4">' +
@@ -659,10 +655,20 @@ app.get('/', function (req, res) {
 '        <div class="bg-orange-50 p-5 rounded-2xl border border-orange-100 text-center"><h4 class="text-gray-500 font-semibold text-xs uppercase">Total Products</h4><p id="directAdminProdCount" class="text-3xl font-black text-orange-600 mt-1">0</p></div>' +
 '      </div>' +
 
-'      <h4 class="font-black text-xl mb-4 text-gray-900">Customer Orders</h4>' +
+'      <!-- SELLERS DETAILS + THEIR ITEMS & PRICES -->' +
+'      <h4 class="font-black text-xl mb-3 text-gray-900 flex items-center gap-2"><i class="fa-solid fa-store text-amber-600"></i> Sellers Details & Items Sold</h4>' +
+'      <div id="adminSellersList" class="space-y-4 text-sm mb-8"><p class="text-gray-400">Loading sellers...</p></div>' +
+
+'      <!-- BUYERS DETAILS -->' +
+'      <h4 class="font-black text-xl mb-3 text-gray-900 flex items-center gap-2"><i class="fa-solid fa-users text-blue-600"></i> Buyers Details</h4>' +
+'      <div id="adminBuyersList" class="space-y-3 text-sm mb-8"><p class="text-gray-400">Loading buyers...</p></div>' +
+
+'      <!-- ORDERS -->' +
+'      <h4 class="font-black text-xl mb-3 text-gray-900 flex items-center gap-2"><i class="fa-solid fa-receipt text-green-600"></i> Customer Orders</h4>' +
 '      <div id="directAdminOrdersList" class="space-y-3 text-sm mb-8"><p class="text-gray-400">Loading orders...</p></div>' +
 
-'      <h4 class="font-black text-xl mb-4 text-gray-900">Support Messages</h4>' +
+'      <!-- SUPPORT -->' +
+'      <h4 class="font-black text-xl mb-3 text-gray-900 flex items-center gap-2"><i class="fa-solid fa-headset text-purple-600"></i> Support Messages</h4>' +
 '      <div id="directAdminTicketsList" class="space-y-3 text-sm"><p class="text-gray-400">No support messages yet.</p></div>' +
 '    </div>' +
 '  </div>' +
@@ -790,32 +796,34 @@ app.get('/', function (req, res) {
 '    <div class="container mx-auto px-6 pt-6 border-t border-zinc-800 text-center text-xs text-zinc-400">&copy; 2026 KADEE.LK. All rights reserved.</div>' +
 '  </footer>' +
 
+'  <!-- AUTH MODAL -->' +
 '  <div id="authModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden z-50 flex justify-center items-center p-4 text-gray-900">' +
 '    <div class="bg-white p-7 md:p-8 rounded-3xl w-full max-w-md shadow-2xl relative border-2 border-amber-500">' +
 '      <button type="button" onclick="closeAuthModal()" class="absolute top-4 right-5 text-gray-400 hover:text-black font-bold text-2xl cursor-pointer">&times;</button>' +
 '      <h3 id="authTitle" class="text-2xl font-black mb-5 text-black">Login to KADEE.LK</h3>' +
 '      <div id="registerFields" class="hidden space-y-3 mb-4">' +
-'        <div><label class="block text-xs font-bold text-gray-600 mb-1">Full Name *</label><input type="text" id="regName" placeholder="Enter your full name" class="w-full p-3 border rounded-xl outline-none text-sm" /></div>' +
-'        <div><label class="block text-xs font-bold text-gray-600 mb-1">Phone Number</label><input type="text" id="regPhone" placeholder="07XXXXXXXX" class="w-full p-3 border rounded-xl outline-none text-sm" /></div>' +
+'        <div><label class="block text-xs font-bold text-gray-600 mb-1">Full Name *</label><input type="text" id="regName" autocomplete="off" placeholder="Dinidu ravishka prabath" class="w-full p-3 border rounded-xl outline-none text-sm" /></div>' +
+'        <div><label class="block text-xs font-bold text-gray-600 mb-1">Phone Number</label><input type="text" id="regPhone" autocomplete="off" placeholder="0707521138" class="w-full p-3 border rounded-xl outline-none text-sm" /></div>' +
 '        <div><label class="block text-xs font-bold text-gray-600 mb-1">Account Type *</label><select id="regRole" class="w-full p-3 border rounded-xl outline-none text-sm font-semibold"><option value="buyer">Buyer Account</option><option value="seller">Seller Account</option></select></div>' +
 '      </div>' +
 '      <div class="space-y-3 mb-5">' +
-'        <div><label class="block text-xs font-bold text-gray-600 mb-1">Email / Username *</label><input type="text" id="authEmail" placeholder="you@example.com" class="w-full p-3 border rounded-xl outline-none text-sm" /></div>' +
-'        <div><label class="block text-xs font-bold text-gray-600 mb-1">Password *</label><input type="password" id="authPassword" placeholder="********" class="w-full p-3 border rounded-xl outline-none text-sm" /></div>' +
+'        <div><label id="authEmailLabel" class="block text-xs font-bold text-gray-600 mb-1">Username / Email *</label><input type="text" id="authEmail" autocomplete="off" placeholder="Dinidu ravishka" class="w-full p-3 border rounded-xl outline-none text-sm" /></div>' +
+'        <div><label class="block text-xs font-bold text-gray-600 mb-1">Password *</label><input type="password" id="authPassword" autocomplete="new-password" placeholder="••••••••" class="w-full p-3 border rounded-xl outline-none text-sm" /></div>' +
 '      </div>' +
 '      <button type="button" onclick="handleAuthSubmit()" id="authSubmitBtn" class="w-full gold-bg py-3 rounded-xl font-extrabold hover:opacity-90 transition shadow-lg text-sm cursor-pointer">Login</button>' +
 '      <p class="text-sm text-center mt-5 text-gray-600"><span id="authToggleText">Don\'t have an account?</span><button type="button" onclick="toggleAuthMode()" id="authToggleBtn" class="font-extrabold underline ml-1 text-amber-700 cursor-pointer">Register here</button></p>' +
 '    </div>' +
 '  </div>' +
 
+'  <!-- ADMIN APPROVAL MODAL (0707521138) -->' +
 '  <div id="adminSecurityModal" class="fixed inset-0 bg-black/90 backdrop-blur-md hidden z-50 flex justify-center items-center p-4 text-gray-900">' +
 '    <div class="bg-white p-6 md:p-8 rounded-3xl w-full max-w-md shadow-2xl relative border-2 border-amber-500">' +
 '      <button type="button" onclick="cancelAdminSecurityProcess()" class="absolute top-4 right-5 text-gray-400 hover:text-black font-bold text-2xl cursor-pointer">&times;</button>' +
-'      <h3 class="text-xl font-black text-black mb-2">Owner Approval (0707521138)</h3>' +
-'      <p id="ownerPromptText" class="text-xs text-gray-700 bg-amber-50 p-3 rounded-xl border border-amber-200 mb-4"></p>' +
+'      <h3 class="text-xl font-black text-black mb-2">Owner Approval Message (0707521138)</h3>' +
+'      <p id="ownerPromptText" class="text-xs text-gray-800 bg-amber-50 p-4 rounded-xl border border-amber-300 mb-4 font-semibold"></p>' +
 '      <div class="flex gap-2">' +
-'        <button type="button" onclick="respondToOwnerApproval(true)" class="flex-1 bg-green-600 text-white py-2.5 rounded-xl font-bold text-xs cursor-pointer">OK (Allow)</button>' +
-'        <button type="button" onclick="respondToOwnerApproval(false)" class="flex-1 bg-red-600 text-white py-2.5 rounded-xl font-bold text-xs cursor-pointer">Cancel (Block)</button>' +
+'        <button type="button" onclick="respondToOwnerApproval(true)" class="flex-1 bg-green-600 hover:bg-green-700 text-white py-2.5 rounded-xl font-bold text-xs cursor-pointer">OK (Allow Login)</button>' +
+'        <button type="button" onclick="respondToOwnerApproval(false)" class="flex-1 bg-red-600 hover:bg-red-700 text-white py-2.5 rounded-xl font-bold text-xs cursor-pointer">Cancel (Block Login)</button>' +
 '      </div>' +
 '    </div>' +
 '  </div>' +
@@ -902,6 +910,13 @@ app.get('/', function (req, res) {
 '    try { wishlist = JSON.parse(localStorage.getItem("kadee_wishlist") || "[]"); } catch (e) { wishlist = []; }' +
 '    try { currentUser = JSON.parse(localStorage.getItem("kadee_user") || "null"); } catch (e) { currentUser = null; }' +
 
+'    function clearSearchAutofill() {' +
+'      var s = document.getElementById("searchInput");' +
+'      if (!s) return;' +
+'      s.value = "";' +
+'      setTimeout(function () { if (s.value && s.value.indexOf("@") !== -1) s.value = ""; }, 120);' +
+'    }' +
+
 '    function updateSlider() {' +
 '      var track = document.getElementById("bannerSlidesTrack");' +
 '      var dots = document.getElementById("bannerDots");' +
@@ -980,6 +995,39 @@ app.get('/', function (req, res) {
 '        document.getElementById("directAdminBuyerCount").innerText = stats.buyerCount || 0;' +
 '        document.getElementById("directAdminSellerCount").innerText = stats.sellerCount || 0;' +
 '        document.getElementById("directAdminProdCount").innerText = stats.productCount || 0;' +
+
+'        var sBox = document.getElementById("adminSellersList");' +
+'        if (!stats.sellers || stats.sellers.length === 0) {' +
+'          sBox.innerHTML = "<p class=\\"text-gray-400\\">No registered sellers yet.</p>";' +
+'        } else {' +
+'          sBox.innerHTML = stats.sellers.map(function (s) {' +
+'            var itemsHtml = (!s.items || s.items.length === 0)' +
+'              ? "<p class=\\"text-xs text-gray-400 mt-2\\">No items listed by this seller yet.</p>"' +
+'              : "<div class=\\"mt-2 space-y-1\\">" + s.items.map(function (it) {' +
+'                  return "<div class=\\"flex justify-between items-center bg-white px-3 py-1.5 rounded-lg border text-xs\\"><span class=\\"font-bold text-gray-800\\">" + it.title + "</span><span class=\\"font-black text-amber-700\\">Rs. " + Number(it.price).toLocaleString() + "</span></div>";' +
+'                }).join("") + "</div>";' +
+'            return "<div class=\\"bg-amber-50/70 p-4 rounded-2xl border border-amber-200\\">" +
+'              "<div class=\\"flex flex-wrap justify-between items-center gap-2\\">" +
+'                "<div><span class=\\"font-black text-gray-900\\">" + s.name + "</span> <span class=\\"text-xs text-gray-600\\">(" + s.email + ")</span></div>" +
+'                "<span class=\\"text-xs font-bold text-amber-900 bg-amber-100 px-3 py-1 rounded-full\\">Phone: " + (s.phone || "-") + "</span>" +
+'              "</div>" +
+'              itemsHtml +
+'            "</div>";' +
+'          }).join("");' +
+'        }' +
+
+'        var bBox = document.getElementById("adminBuyersList");' +
+'        if (!stats.buyers || stats.buyers.length === 0) {' +
+'          bBox.innerHTML = "<p class=\\"text-gray-400\\">No registered buyers yet.</p>";' +
+'        } else {' +
+'          bBox.innerHTML = stats.buyers.map(function (b) {' +
+'            return "<div class=\\"bg-blue-50/60 p-3.5 rounded-2xl border border-blue-100 flex flex-wrap justify-between items-center gap-2\\">" +
+'              "<div><span class=\\"font-bold text-gray-900\\">" + b.name + "</span> <span class=\\"text-xs text-gray-600\\">(" + b.email + ")</span></div>" +
+'              "<span class=\\"text-xs font-bold text-blue-800 bg-blue-100 px-3 py-1 rounded-full\\">Phone: " + (b.phone || "-") + "</span>" +
+'            "</div>";' +
+'          }).join("");' +
+'        }' +
+
 '        var oBox = document.getElementById("directAdminOrdersList");' +
 '        oBox.innerHTML = (!stats.orders || stats.orders.length === 0) ? "<p class=\\"text-gray-400\\">No orders yet.</p>" : stats.orders.map(function (o) {' +
 '          return "<div class=\\"bg-gray-50 p-3 rounded-xl border flex justify-between items-center\\"><div><b>" + o.orderId + "</b> (" + o.buyerEmail + ") - Rs. " + Number(o.totalAmount).toLocaleString() + " [Cut: Rs. " + Number(o.ownerCommission || 0).toLocaleString() + "]</div><span class=\\"font-bold text-xs\\">" + o.status + "</span></div>";' +
@@ -1060,12 +1108,32 @@ app.get('/', function (req, res) {
 
 '    function openAuthModal(mode, presetRole) {' +
 '      isRegisterMode = (mode === "register");' +
+'      var emailInput = document.getElementById("authEmail");' +
+'      var passInput = document.getElementById("authPassword");' +
+'      var regNameInput = document.getElementById("regName");' +
+'      var regPhoneInput = document.getElementById("regPhone");' +
+
+'      emailInput.value = "";' +
+'      passInput.value = "";' +
+'      if (regNameInput) regNameInput.value = "";' +
+'      if (regPhoneInput) regPhoneInput.value = "";' +
+
 '      document.getElementById("authTitle").innerText = isRegisterMode ? "Create KADEE.LK Account" : "Login to KADEE.LK";' +
 '      document.getElementById("registerFields").classList.toggle("hidden", !isRegisterMode);' +
 '      document.getElementById("authSubmitBtn").innerText = isRegisterMode ? "Create Account" : "Login";' +
 '      document.getElementById("authToggleText").innerText = isRegisterMode ? "Already have an account?" : "Don\'t have an account?";' +
 '      document.getElementById("authToggleBtn").innerText = isRegisterMode ? "Login here" : "Register here";' +
-'      if (isRegisterMode && presetRole) document.getElementById("regRole").value = presetRole;' +
+
+'      if (isRegisterMode) {' +
+'        document.getElementById("authEmailLabel").innerText = "Email Address *";' +
+'        emailInput.placeholder = "maheshiexample@gmail.com";' +
+'        passInput.placeholder = "••••••••";' +
+'        if (presetRole) document.getElementById("regRole").value = presetRole;' +
+'      } else {' +
+'        document.getElementById("authEmailLabel").innerText = "Username / Email *";' +
+'        emailInput.placeholder = "Dinidu ravishka";' +
+'        passInput.placeholder = "••••••••";' +
+'      }' +
 '      openModal("authModal");' +
 '    }' +
 '    function closeAuthModal() { closeModal("authModal"); }' +
@@ -1204,6 +1272,7 @@ app.get('/', function (req, res) {
 '        .then(function (d) { if (d.success) { alert("Order placed! ID: " + d.order.orderId); cart = []; saveAndRenderCart(); toggleCart(); } else { alert(d.error); } });' +
 '    }' +
 
+'    clearSearchAutofill();' +
 '    document.getElementById("wishlistCount").innerText = wishlist.length;' +
 '    updateCartUI();' +
 '    updateUIState();' +
