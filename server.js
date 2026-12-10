@@ -211,8 +211,6 @@ if (MONGO_URI) {
       dbConnected = false;
       console.error('MongoDB Connection Error (using fallback store):', err.message);
     });
-} else {
-  console.log('MONGO_URI not set; running KADEE.LK with built-in store.');
 }
 
 async function sendOwnerApprovalSMS(adminName, adminEmail, requestId) {
@@ -591,7 +589,7 @@ app.get('/', (req, res) => {
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800;900&display=swap');
-    body { font-family: 'Poppins', sans-serif; background-color: #070707; color: #fff; overflow-x: hidden; }
+    body { font-family: 'Poppins', sans-serif; background-color: #070707; color: #fff; overflow-x: hidden; pointer-events: auto; }
     .gold-text { color: #f3ba2f; }
     .gold-bg { background: linear-gradient(135deg, #f5d77f 0%, #d4af37 50%, #aa820a 100%); color: #000; }
     .gold-border { border-color: #f3ba2f; }
@@ -603,25 +601,27 @@ app.get('/', (req, res) => {
         linear-gradient(135deg, #111 0%, #050505 100%);
     }
     .face-scan-ring { box-shadow: 0 0 0 4px rgba(243, 186, 47, 0.4), 0 0 25px rgba(243, 186, 47, 0.7); }
+    button, a, input, select { pointer-events: auto; cursor: pointer; }
+    input, select { cursor: text; }
   </style>
 </head>
 <body class="luxury-curved-bg text-white">
-  <div class="bg-[#101010] text-xs py-2 px-6 flex flex-wrap justify-between items-center border-b border-zinc-800 gap-2">
+  <div class="bg-[#101010] text-xs py-2 px-6 flex flex-wrap justify-between items-center border-b border-zinc-800 gap-2 relative z-20">
     <div class="flex items-center space-x-6 text-zinc-300">
       <span><i class="fa-solid fa-phone gold-text mr-1"></i> +94 70 7521 138</span>
       <span class="hidden sm:inline"><i class="fa-solid fa-envelope gold-text mr-1"></i> diniduravishka649@gmail.com</span>
     </div>
     <div class="flex space-x-4 items-center font-medium">
       <span id="userDisplay" class="text-amber-300 font-bold"></span>
-      <button onclick="openModal('trackOrderModal')" class="hover:gold-text transition">Track Order</button>
+      <button type="button" onclick="openModal('trackOrderModal')" class="hover:gold-text transition">Track Order</button>
       <span class="text-zinc-600">|</span>
-      <button onclick="openModal('helpModal')" class="hover:gold-text transition">Help</button>
+      <button type="button" onclick="openModal('helpModal')" class="hover:gold-text transition">Help</button>
       <span class="text-zinc-600">|</span>
-      <button onclick="openModal('aboutModal')" class="hover:gold-text transition">About Us</button>
+      <button type="button" onclick="openModal('aboutModal')" class="hover:gold-text transition">About Us</button>
     </div>
   </div>
 
-  <header class="bg-[#0b0b0b]/95 backdrop-blur-md py-4 shadow-xl sticky top-0 z-40 border-b border-zinc-800">
+  <header class="bg-[#0b0b0b]/95 backdrop-blur-md py-4 shadow-xl sticky top-0 z-30 border-b border-zinc-800">
     <div class="container mx-auto px-6 flex items-center justify-between gap-4">
       <a href="/" class="text-2xl md:text-3xl font-black tracking-wider flex items-center gap-2">
         <div class="gold-bg p-2 rounded-xl shadow"><i class="fa-solid fa-store"></i></div>
@@ -629,35 +629,35 @@ app.get('/', (req, res) => {
       </a>
       <div class="flex-1 max-w-2xl relative hidden md:block">
         <input type="search" id="searchInput" autocomplete="off" placeholder="Search in KADEE.LK..." class="w-full py-3 px-5 rounded-xl text-gray-900 focus:outline-none font-medium" />
-        <button onclick="searchProducts()" class="absolute right-0 top-0 bottom-0 gold-bg px-7 rounded-r-xl font-extrabold">
+        <button type="button" onclick="searchProducts()" class="absolute right-0 top-0 bottom-0 gold-bg px-7 rounded-r-xl font-extrabold">
           <i class="fa-solid fa-search"></i>
         </button>
       </div>
       <div class="flex items-center space-x-3 md:space-x-5">
-        <button id="adminDashboardBtn" onclick="openAdminPanel()" class="hidden bg-zinc-900 hover:bg-zinc-800 text-white px-3.5 py-2 rounded-xl font-bold text-xs md:text-sm border gold-border">
+        <button type="button" id="adminDashboardBtn" onclick="openAdminPanel()" class="hidden bg-zinc-900 hover:bg-zinc-800 text-white px-3.5 py-2 rounded-xl font-bold text-xs md:text-sm border gold-border">
           <i class="fa-solid fa-crown gold-text"></i> Admin Panel
         </button>
-        <button id="sellerDashboardBtn" onclick="openModal('sellerModal')" class="hidden gold-bg text-black px-3.5 py-2 rounded-xl font-bold text-xs md:text-sm">
+        <button type="button" id="sellerDashboardBtn" onclick="openModal('sellerModal')" class="hidden gold-bg text-black px-3.5 py-2 rounded-xl font-bold text-xs md:text-sm">
           <i class="fa-solid fa-plus-circle"></i> Sell Product
         </button>
-        <button onclick="openWishlistModal()" class="relative text-zinc-300 hover:gold-text p-2">
+        <button type="button" onclick="openWishlistModal()" class="relative text-zinc-300 hover:gold-text p-2">
           <i class="fa-solid fa-heart text-xl"></i>
           <span id="wishlistCount" class="absolute -top-1 -right-1 bg-red-600 text-white text-[10px] font-black rounded-full px-1.5">0</span>
         </button>
-        <button id="authBtn" onclick="openAuthModal('login')" class="flex items-center gap-2 hover:gold-text font-semibold text-sm">
+        <button type="button" id="authBtn" onclick="openAuthModal('login')" class="flex items-center gap-2 hover:gold-text font-semibold text-sm">
           <i class="fa-solid fa-user text-lg gold-text"></i> <span class="hidden sm:inline">Login / Register</span>
         </button>
-        <button id="logoutBtn" onclick="logout()" class="hidden bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-xl font-bold text-xs">Logout</button>
-        <div class="cursor-pointer flex items-center gap-2 gold-bg text-black px-3.5 py-2 rounded-xl font-bold" onclick="toggleCart()">
+        <button type="button" id="logoutBtn" onclick="logout()" class="hidden bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-xl font-bold text-xs">Logout</button>
+        <button type="button" class="cursor-pointer flex items-center gap-2 gold-bg text-black px-3.5 py-2 rounded-xl font-bold" onclick="toggleCart()">
           <i class="fa-solid fa-cart-shopping text-lg"></i>
           <span id="cartCount" class="bg-black text-amber-300 rounded-full px-2 py-0.5 text-xs font-black">0</span>
           <span id="cartTotalText" class="font-extrabold text-xs hidden sm:inline">Rs. 0</span>
-        </div>
+        </button>
       </div>
     </div>
   </header>
 
-  <div id="adminDirectDashboard" class="hidden container mx-auto px-6 my-8 text-gray-900">
+  <div id="adminDirectDashboard" class="hidden container mx-auto px-6 my-8 text-gray-900 relative z-10">
     <div class="bg-white p-6 md:p-8 rounded-3xl shadow-2xl border-2 border-amber-500">
       <div class="flex flex-wrap justify-between items-center mb-6 pb-4 border-b gap-4">
         <div>
@@ -666,7 +666,7 @@ app.get('/', (req, res) => {
           </h3>
           <p class="text-xs text-gray-500 mt-1">Dual-Admin Face ID Camera + 0707521138 Approval Protected</p>
         </div>
-        <button onclick="logout()" class="bg-red-600 text-white px-4 py-2 rounded-xl font-bold text-sm">Logout Admin</button>
+        <button type="button" onclick="logout()" class="bg-red-600 text-white px-4 py-2 rounded-xl font-bold text-sm">Logout Admin</button>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
@@ -702,7 +702,7 @@ app.get('/', (req, res) => {
     </div>
   </div>
 
-  <section class="container mx-auto px-6 mt-6">
+  <section class="container mx-auto px-6 mt-6 relative z-10">
     <div class="relative rounded-3xl overflow-hidden border border-amber-500/40 shadow-2xl bg-[#111] h-[320px] md:h-[380px]">
       <div class="banner-slide absolute inset-0 transition-opacity duration-700 opacity-100 flex items-center justify-between px-8 md:px-14 bg-gradient-to-r from-black via-zinc-900 to-amber-950/50">
         <div class="max-w-xl">
@@ -710,8 +710,8 @@ app.get('/', (req, res) => {
           <h1 class="text-3xl md:text-5xl font-black mt-3 mb-3">Welcome to <span class="gold-text">KADEE.LK</span></h1>
           <p class="text-zinc-300 text-sm mb-6">Shop thousands of genuine electronics, fashion, and home items with fast delivery.</p>
           <div class="flex gap-3">
-            <button onclick="document.getElementById('mainProductSection').scrollIntoView({behavior:'smooth'})" class="gold-bg font-extrabold px-6 py-3 rounded-2xl text-sm">Shop Now</button>
-            <button onclick="openAuthModal('register', 'seller')" class="bg-white/10 border border-amber-400/50 text-white font-bold px-6 py-3 rounded-2xl text-sm">Become a Seller</button>
+            <button type="button" onclick="document.getElementById('mainProductSection').scrollIntoView({behavior:'smooth'})" class="gold-bg font-extrabold px-6 py-3 rounded-2xl text-sm">Shop Now</button>
+            <button type="button" onclick="openAuthModal('register', 'seller')" class="bg-white/10 border border-amber-400/50 text-white font-bold px-6 py-3 rounded-2xl text-sm">Become a Seller</button>
           </div>
         </div>
         <i class="fa-solid fa-bag-shopping text-8xl gold-text hidden md:block"></i>
@@ -722,7 +722,7 @@ app.get('/', (req, res) => {
           <span class="bg-red-600 text-white text-xs font-black px-3 py-1 rounded-full uppercase">Flash Deals</span>
           <h2 class="text-3xl md:text-5xl font-black mt-3 mb-3">Hot Offers on <span class="gold-text">Mobiles & Tech</span></h2>
           <p class="text-zinc-300 text-sm mb-6">Islandwide delivery with Cash on Delivery and secure online payments.</p>
-          <button onclick="filterCategory('Mobiles')" class="gold-bg font-extrabold px-6 py-3 rounded-2xl text-sm">Explore Mobiles</button>
+          <button type="button" onclick="filterCategory('Mobiles')" class="gold-bg font-extrabold px-6 py-3 rounded-2xl text-sm">Explore Mobiles</button>
         </div>
         <i class="fa-solid fa-bolt text-8xl gold-text hidden md:block"></i>
       </div>
@@ -732,46 +732,45 @@ app.get('/', (req, res) => {
           <span class="gold-bg text-xs font-black px-3 py-1 rounded-full uppercase">Verified Sellers</span>
           <h2 class="text-3xl md:text-5xl font-black mt-3 mb-3">Style & <span class="gold-text">Everyday Essentials</span></h2>
           <p class="text-zinc-300 text-sm mb-6">Track your orders live anytime with your KADEE.LK Order ID.</p>
-          <button onclick="openModal('trackOrderModal')" class="gold-bg font-extrabold px-6 py-3 rounded-2xl text-sm">Track Order</button>
+          <button type="button" onclick="openModal('trackOrderModal')" class="gold-bg font-extrabold px-6 py-3 rounded-2xl text-sm">Track Order</button>
         </div>
         <i class="fa-solid fa-truck-fast text-8xl gold-text hidden md:block"></i>
       </div>
 
-      <button onclick="prevBanner()" class="absolute left-3 top-1/2 -translate-y-1/2 bg-black/70 text-white w-10 h-10 rounded-full flex items-center justify-center"><i class="fa-solid fa-chevron-left"></i></button>
-      <button onclick="nextBanner()" class="absolute right-3 top-1/2 -translate-y-1/2 bg-black/70 text-white w-10 h-10 rounded-full flex items-center justify-center"><i class="fa-solid fa-chevron-right"></i></button>
+      <button type="button" onclick="prevBanner()" class="absolute left-3 top-1/2 -translate-y-1/2 z-20 bg-black/70 text-white w-10 h-10 rounded-full flex items-center justify-center"><i class="fa-solid fa-chevron-left"></i></button>
+      <button type="button" onclick="nextBanner()" class="absolute right-3 top-1/2 -translate-y-1/2 z-20 bg-black/70 text-white w-10 h-10 rounded-full flex items-center justify-center"><i class="fa-solid fa-chevron-right"></i></button>
     </div>
   </section>
 
-  <div class="container mx-auto px-6 my-8">
+  <div class="container mx-auto px-6 my-8 relative z-10">
     <div class="bg-[#121212] p-5 rounded-3xl grid grid-cols-3 sm:grid-cols-5 md:grid-cols-10 gap-3 text-center border border-zinc-800">
-      <div onclick="filterCategory('Mobiles')" class="cursor-pointer"><div class="bg-white/5 p-3.5 rounded-2xl mx-auto w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-mobile-screen gold-text"></i></div><span class="text-xs font-semibold">Mobiles</span></div>
-      <div onclick="filterCategory('Laptops')" class="cursor-pointer"><div class="bg-white/5 p-3.5 rounded-2xl mx-auto w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-laptop gold-text"></i></div><span class="text-xs font-semibold">Laptops</span></div>
-      <div onclick="filterCategory('Electronics')" class="cursor-pointer"><div class="bg-white/5 p-3.5 rounded-2xl mx-auto w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-plug gold-text"></i></div><span class="text-xs font-semibold">Electronics</span></div>
-      <div onclick="filterCategory('Fashion')" class="cursor-pointer"><div class="bg-white/5 p-3.5 rounded-2xl mx-auto w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-shirt gold-text"></i></div><span class="text-xs font-semibold">Fashion</span></div>
-      <div onclick="filterCategory('Home & Living')" class="cursor-pointer"><div class="bg-white/5 p-3.5 rounded-2xl mx-auto w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-house gold-text"></i></div><span class="text-xs font-semibold">Home</span></div>
-      <div onclick="filterCategory('Beauty')" class="cursor-pointer"><div class="bg-white/5 p-3.5 rounded-2xl mx-auto w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-spray-can-sparkles gold-text"></i></div><span class="text-xs font-semibold">Beauty</span></div>
-      <div onclick="filterCategory('Sports')" class="cursor-pointer"><div class="bg-white/5 p-3.5 rounded-2xl mx-auto w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-futbol gold-text"></i></div><span class="text-xs font-semibold">Sports</span></div>
-      <div onclick="filterCategory('Toys')" class="cursor-pointer"><div class="bg-white/5 p-3.5 rounded-2xl mx-auto w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-gamepad gold-text"></i></div><span class="text-xs font-semibold">Toys</span></div>
-      <div onclick="filterCategory('Books')" class="cursor-pointer"><div class="bg-white/5 p-3.5 rounded-2xl mx-auto w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-book gold-text"></i></div><span class="text-xs font-semibold">Books</span></div>
-      <div onclick="filterCategory('All')" class="cursor-pointer"><div class="bg-white/5 p-3.5 rounded-2xl mx-auto w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-ellipsis gold-text"></i></div><span class="text-xs font-semibold">All</span></div>
+      <button type="button" onclick="filterCategory('Mobiles')" class="cursor-pointer flex flex-col items-center"><div class="bg-white/5 p-3.5 rounded-2xl w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-mobile-screen gold-text"></i></div><span class="text-xs font-semibold">Mobiles</span></button>
+      <button type="button" onclick="filterCategory('Laptops')" class="cursor-pointer flex flex-col items-center"><div class="bg-white/5 p-3.5 rounded-2xl w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-laptop gold-text"></i></div><span class="text-xs font-semibold">Laptops</span></button>
+      <button type="button" onclick="filterCategory('Electronics')" class="cursor-pointer flex flex-col items-center"><div class="bg-white/5 p-3.5 rounded-2xl w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-plug gold-text"></i></div><span class="text-xs font-semibold">Electronics</span></button>
+      <button type="button" onclick="filterCategory('Fashion')" class="cursor-pointer flex flex-col items-center"><div class="bg-white/5 p-3.5 rounded-2xl w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-shirt gold-text"></i></div><span class="text-xs font-semibold">Fashion</span></button>
+      <button type="button" onclick="filterCategory('Home & Living')" class="cursor-pointer flex flex-col items-center"><div class="bg-white/5 p-3.5 rounded-2xl w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-house gold-text"></i></div><span class="text-xs font-semibold">Home</span></button>
+      <button type="button" onclick="filterCategory('Beauty')" class="cursor-pointer flex flex-col items-center"><div class="bg-white/5 p-3.5 rounded-2xl w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-spray-can-sparkles gold-text"></i></div><span class="text-xs font-semibold">Beauty</span></button>
+      <button type="button" onclick="filterCategory('Sports')" class="cursor-pointer flex flex-col items-center"><div class="bg-white/5 p-3.5 rounded-2xl w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-futbol gold-text"></i></div><span class="text-xs font-semibold">Sports</span></button>
+      <button type="button" onclick="filterCategory('Toys')" class="cursor-pointer flex flex-col items-center"><div class="bg-white/5 p-3.5 rounded-2xl w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-gamepad gold-text"></i></div><span class="text-xs font-semibold">Toys</span></button>
+      <button type="button" onclick="filterCategory('Books')" class="cursor-pointer flex flex-col items-center"><div class="bg-white/5 p-3.5 rounded-2xl w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-book gold-text"></i></div><span class="text-xs font-semibold">Books</span></button>
+      <button type="button" onclick="filterCategory('All')" class="cursor-pointer flex flex-col items-center"><div class="bg-white/5 p-3.5 rounded-2xl w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-ellipsis gold-text"></i></div><span class="text-xs font-semibold">All</span></button>
     </div>
   </div>
 
-  <main id="mainProductSection" class="container mx-auto px-6 my-8">
+  <main id="mainProductSection" class="container mx-auto px-6 my-8 relative z-10">
     <div class="flex justify-between items-center mb-6">
       <h2 id="sectionHeading" class="text-xl font-black flex items-center gap-2"><i class="fa-solid fa-star gold-text"></i> Featured Products</h2>
-      <button onclick="filterCategory('All')" class="text-xs font-bold text-amber-400">View All</button>
+      <button type="button" onclick="filterCategory('All')" class="text-xs font-bold text-amber-400">View All</button>
     </div>
     <div id="productGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4"></div>
   </main>
 
-  <!-- Auth Modal -->
   <div id="authModal" class="fixed inset-0 bg-black/80 hidden z-50 flex justify-center items-center p-4 text-gray-900">
     <div class="bg-white p-7 rounded-3xl w-full max-w-md shadow-2xl relative border-2 border-amber-500">
-      <button onclick="closeModal('authModal')" class="absolute top-4 right-4 text-gray-400 hover:text-black font-bold text-2xl">&times;</button>
+      <button type="button" onclick="closeModal('authModal')" class="absolute top-4 right-4 text-gray-400 hover:text-black font-bold text-2xl">&times;</button>
       <div class="flex border-b mb-5 font-bold text-sm">
-        <button id="loginTabBtn" onclick="switchAuthTab('login')" class="flex-1 pb-3 border-b-2 border-amber-500 text-black">Login</button>
-        <button id="registerTabBtn" onclick="switchAuthTab('register')" class="flex-1 pb-3 text-gray-400">Register</button>
+        <button type="button" id="loginTabBtn" onclick="switchAuthTab('login')" class="flex-1 pb-3 border-b-2 border-amber-500 text-black">Login</button>
+        <button type="button" id="registerTabBtn" onclick="switchAuthTab('register')" class="flex-1 pb-3 text-gray-400">Register</button>
       </div>
       <form id="loginForm" onsubmit="handleLogin(event)" class="space-y-4">
         <input type="text" id="loginIdentifier" required placeholder="Email or Name" class="w-full px-4 py-3 rounded-xl border text-sm" />
@@ -795,10 +794,9 @@ app.get('/', (req, res) => {
     </div>
   </div>
 
-  <!-- Admin Face ID + 0707521138 Approval Modal -->
   <div id="adminSecurityModal" class="fixed inset-0 bg-black/90 hidden z-50 flex justify-center items-center p-4 text-gray-900">
     <div class="bg-white p-7 rounded-3xl w-full max-w-md shadow-2xl relative border-2 border-amber-500 text-center">
-      <button onclick="closeAdminSecurityModal()" class="absolute top-4 right-4 text-gray-400 font-bold text-2xl">&times;</button>
+      <button type="button" onclick="closeAdminSecurityModal()" class="absolute top-4 right-4 text-gray-400 font-bold text-2xl">&times;</button>
       <h3 class="text-xl font-black">Admin Face ID & 0707521138 Gate</h3>
       <div id="faceCameraSection" class="mt-4">
         <div class="w-52 h-52 mx-auto rounded-full overflow-hidden border-4 border-amber-500 face-scan-ring bg-black mb-3">
@@ -806,7 +804,7 @@ app.get('/', (req, res) => {
           <canvas id="adminFaceCanvas" class="hidden"></canvas>
         </div>
         <p id="faceStatusMsg" class="text-xs font-bold text-amber-700 mb-3">Opening camera...</p>
-        <button onclick="captureFaceAndRequestApproval()" class="w-full gold-bg py-3 rounded-xl font-extrabold text-sm">Verify Face & Send to 0707521138</button>
+        <button type="button" onclick="captureFaceAndRequestApproval()" class="w-full gold-bg py-3 rounded-xl font-extrabold text-sm">Verify Face & Send to 0707521138</button>
       </div>
       <div id="phoneApprovalWaitingSection" class="hidden mt-4 space-y-4">
         <div class="bg-amber-50 p-4 rounded-2xl border border-amber-300">
@@ -815,20 +813,19 @@ app.get('/', (req, res) => {
           <p class="text-xs font-mono mt-2">Request ID: <span id="activeRequestIdDisplay" class="font-bold"></span></p>
         </div>
         <div class="flex gap-3">
-          <button onclick="respondToApproval('approved')" class="flex-1 bg-green-600 text-white py-2.5 rounded-xl font-extrabold text-xs">OK (Allow)</button>
-          <button onclick="respondToApproval('rejected')" class="flex-1 bg-red-600 text-white py-2.5 rounded-xl font-extrabold text-xs">Cancel (Block)</button>
+          <button type="button" onclick="respondToApproval('approved')" class="flex-1 bg-green-600 text-white py-2.5 rounded-xl font-extrabold text-xs">OK (Allow)</button>
+          <button type="button" onclick="respondToApproval('rejected')" class="flex-1 bg-red-600 text-white py-2.5 rounded-xl font-extrabold text-xs">Cancel (Block)</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Cart Drawer -->
   <div id="cartDrawer" class="fixed inset-0 bg-black/75 hidden z-50 flex justify-end text-gray-900">
     <div class="bg-white w-full max-w-md h-full p-6 flex flex-col justify-between">
       <div class="flex-1 overflow-hidden flex flex-col">
         <div class="flex justify-between items-center pb-4 border-b">
           <h3 class="text-xl font-black">Shopping Cart</h3>
-          <button onclick="toggleCart()" class="text-2xl font-bold text-gray-400">&times;</button>
+          <button type="button" onclick="toggleCart()" class="text-2xl font-bold text-gray-400">&times;</button>
         </div>
         <div id="cartItemsContainer" class="mt-4 space-y-3 overflow-y-auto flex-1"></div>
       </div>
@@ -873,19 +870,18 @@ app.get('/', (req, res) => {
         </div>
 
         <p id="checkoutError" class="text-red-600 text-xs font-bold hidden"></p>
-        <button id="checkoutSubmitBtn" onclick="handleCheckout()" class="w-full gold-bg py-3 rounded-xl font-extrabold text-sm">Checkout Now</button>
+        <button type="button" id="checkoutSubmitBtn" onclick="handleCheckout()" class="w-full gold-bg py-3 rounded-xl font-extrabold text-sm">Checkout Now</button>
       </div>
     </div>
   </div>
 
-  <!-- Track Order, Help, About, Seller, Wishlist Modals -->
   <div id="trackOrderModal" class="fixed inset-0 bg-black/80 hidden z-50 flex justify-center items-center p-4 text-gray-900">
     <div class="bg-white p-7 rounded-3xl w-full max-w-lg relative border-2 border-amber-500">
-      <button onclick="closeModal('trackOrderModal')" class="absolute top-4 right-4 text-2xl font-bold text-gray-400">&times;</button>
+      <button type="button" onclick="closeModal('trackOrderModal')" class="absolute top-4 right-4 text-2xl font-bold text-gray-400">&times;</button>
       <h3 class="text-xl font-black mb-3">Track Order</h3>
       <div class="flex gap-2 mb-4">
         <input type="text" id="trackCodeInput" placeholder="Enter Order ID (e.g. KD-123456)" class="flex-1 px-4 py-2.5 rounded-xl border text-sm uppercase" />
-        <button onclick="trackOrderNow()" class="gold-bg px-5 py-2.5 rounded-xl font-extrabold text-sm">Track</button>
+        <button type="button" onclick="trackOrderNow()" class="gold-bg px-5 py-2.5 rounded-xl font-extrabold text-sm">Track</button>
       </div>
       <div id="trackResultBox" class="hidden bg-gray-50 p-4 rounded-2xl border text-sm"></div>
     </div>
@@ -893,7 +889,7 @@ app.get('/', (req, res) => {
 
   <div id="helpModal" class="fixed inset-0 bg-black/80 hidden z-50 flex justify-center items-center p-4 text-gray-900">
     <div class="bg-white p-7 rounded-3xl w-full max-w-lg relative border-2 border-amber-500">
-      <button onclick="closeModal('helpModal')" class="absolute top-4 right-4 text-2xl font-bold text-gray-400">&times;</button>
+      <button type="button" onclick="closeModal('helpModal')" class="absolute top-4 right-4 text-2xl font-bold text-gray-400">&times;</button>
       <h3 class="text-xl font-black mb-3">KADEE.LK Help Center</h3>
       <p class="text-xs text-gray-600 mb-2"><strong>Delivery:</strong> 1-4 working days islandwide.</p>
       <p class="text-xs text-gray-600 mb-2"><strong>Returns:</strong> 7-day easy return policy on eligible items.</p>
@@ -903,7 +899,7 @@ app.get('/', (req, res) => {
 
   <div id="aboutModal" class="fixed inset-0 bg-black/80 hidden z-50 flex justify-center items-center p-4 text-gray-900">
     <div class="bg-white p-7 rounded-3xl w-full max-w-lg relative border-2 border-amber-500">
-      <button onclick="closeModal('aboutModal')" class="absolute top-4 right-4 text-2xl font-bold text-gray-400">&times;</button>
+      <button type="button" onclick="closeModal('aboutModal')" class="absolute top-4 right-4 text-2xl font-bold text-gray-400">&times;</button>
       <h3 class="text-xl font-black mb-3">About KADEE.LK</h3>
       <p class="text-sm text-gray-600">KADEE.LK connects buyers and sellers across Sri Lanka with fast delivery, multiple payment options, and trusted local stores.</p>
     </div>
@@ -911,7 +907,7 @@ app.get('/', (req, res) => {
 
   <div id="sellerModal" class="fixed inset-0 bg-black/80 hidden z-50 flex justify-center items-center p-4 text-gray-900">
     <div class="bg-white p-7 rounded-3xl w-full max-w-lg relative border-2 border-amber-500">
-      <button onclick="closeModal('sellerModal')" class="absolute top-4 right-4 text-2xl font-bold text-gray-400">&times;</button>
+      <button type="button" onclick="closeModal('sellerModal')" class="absolute top-4 right-4 text-2xl font-bold text-gray-400">&times;</button>
       <h3 class="text-xl font-black mb-4">Add New Product</h3>
       <form id="addProductForm" onsubmit="handleAddProduct(event)" class="space-y-3">
         <input type="text" id="prodTitle" required placeholder="Product Title" class="w-full px-4 py-2.5 rounded-xl border text-sm" />
@@ -937,7 +933,7 @@ app.get('/', (req, res) => {
 
   <div id="wishlistModal" class="fixed inset-0 bg-black/80 hidden z-50 flex justify-center items-center p-4 text-gray-900">
     <div class="bg-white p-7 rounded-3xl w-full max-w-md relative border-2 border-amber-500">
-      <button onclick="closeModal('wishlistModal')" class="absolute top-4 right-4 text-2xl font-bold text-gray-400">&times;</button>
+      <button type="button" onclick="closeModal('wishlistModal')" class="absolute top-4 right-4 text-2xl font-bold text-gray-400">&times;</button>
       <h3 class="text-xl font-black mb-3">My Wishlist</h3>
       <div id="wishlistItemsContainer" class="space-y-2 max-h-72 overflow-y-auto"></div>
     </div>
@@ -973,6 +969,13 @@ app.get('/', (req, res) => {
     let approvalPollInterval = null;
     let activeMediaStream = null;
     let currentSlide = 0;
+
+    function resetAllOverlaysOnStart() {
+      ['authModal', 'adminSecurityModal', 'cartDrawer', 'trackOrderModal', 'helpModal', 'aboutModal', 'sellerModal', 'wishlistModal'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.add('hidden');
+      });
+    }
 
     function formatRs(n) { return 'Rs. ' + Number(n || 0).toLocaleString('en-US'); }
     function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
@@ -1183,13 +1186,13 @@ app.get('/', (req, res) => {
       grid.innerHTML = list.map((p) => {
         const wished = wishlist.some((w) => w._id === p._id);
         return '<div class="bg-[#121212] border border-zinc-800 rounded-2xl p-3 flex flex-col justify-between relative">' +
-          '<button onclick="toggleWishlist(\'' + p._id + '\')" class="absolute top-2 right-2 bg-black/70 p-1.5 rounded-full"><i class="fa-solid fa-heart ' + (wished ? 'text-red-500' : 'text-zinc-400') + ' text-xs"></i></button>' +
+          '<button type="button" onclick="toggleWishlist(\'' + p._id + '\')" class="absolute top-2 right-2 z-10 bg-black/70 p-1.5 rounded-full"><i class="fa-solid fa-heart ' + (wished ? 'text-red-500' : 'text-zinc-400') + ' text-xs"></i></button>' +
           '<div><img src="' + (p.image || SAFE_IMG) + '" onerror="this.src=SAFE_IMG" class="w-full h-36 object-cover rounded-xl mb-2 bg-zinc-900" />' +
           '<span class="text-[10px] uppercase font-bold gold-text">' + (p.category || '') + '</span>' +
           '<h3 class="font-bold text-sm truncate">' + p.title + '</h3></div>' +
           '<div class="mt-2 pt-2 border-t border-zinc-800 flex items-center justify-between">' +
           '<span class="font-extrabold text-xs gold-text">' + formatRs(p.price) + '</span>' +
-          '<button onclick="addToCart(\'' + p._id + '\')" class="gold-bg px-2.5 py-1 rounded-lg text-xs font-extrabold">Add</button></div></div>';
+          '<button type="button" onclick="addToCart(\'' + p._id + '\')" class="gold-bg px-2.5 py-1 rounded-lg text-xs font-extrabold">Add</button></div></div>';
       }).join('');
     }
 
@@ -1236,8 +1239,8 @@ app.get('/', (req, res) => {
       box.innerHTML = cart.map((item, idx) =>
         '<div class="flex items-center justify-between bg-gray-50 p-3 rounded-xl border">' +
         '<div><p class="font-bold text-xs">' + item.title + '</p><p class="text-xs text-amber-700">' + formatRs(item.price) + '</p>' +
-        '<div class="flex items-center gap-2 mt-1"><button onclick="changeCartQty(' + idx + ',-1)" class="px-2 bg-gray-200 rounded">-</button><span class="text-xs font-bold">' + item.qty + '</span><button onclick="changeCartQty(' + idx + ',1)" class="px-2 bg-gray-200 rounded">+</button></div></div>' +
-        '<button onclick="removeCartItem(' + idx + ')" class="bg-red-100 text-red-600 px-2.5 py-1.5 rounded-xl text-xs font-bold"><i class="fa-solid fa-trash"></i></button></div>'
+        '<div class="flex items-center gap-2 mt-1"><button type="button" onclick="changeCartQty(' + idx + ',-1)" class="px-2 bg-gray-200 rounded">-</button><span class="text-xs font-bold">' + item.qty + '</span><button type="button" onclick="changeCartQty(' + idx + ',1)" class="px-2 bg-gray-200 rounded">+</button></div></div>' +
+        '<button type="button" onclick="removeCartItem(' + idx + ')" class="bg-red-100 text-red-600 px-2.5 py-1.5 rounded-xl text-xs font-bold"><i class="fa-solid fa-trash"></i></button></div>'
       ).join('');
     }
 
@@ -1264,7 +1267,7 @@ app.get('/', (req, res) => {
       document.getElementById('wishlistCount').textContent = wishlist.length;
       const box = document.getElementById('wishlistItemsContainer');
       box.innerHTML = wishlist.length ? wishlist.map((item) =>
-        '<div class="flex justify-between items-center bg-gray-50 p-2.5 rounded-xl border"><span class="text-xs font-bold">' + item.title + '</span><button onclick="addToCart(\'' + item._id + '\'); closeModal(\'wishlistModal\'); toggleCart();" class="gold-bg px-2.5 py-1 rounded text-xs font-bold">Add</button></div>'
+        '<div class="flex justify-between items-center bg-gray-50 p-2.5 rounded-xl border"><span class="text-xs font-bold">' + item.title + '</span><button type="button" onclick="addToCart(\'' + item._id + '\'); closeModal(\'wishlistModal\'); toggleCart();" class="gold-bg px-2.5 py-1 rounded text-xs font-bold">Add</button></div>'
       ).join('') : '<p class="text-xs text-gray-400 text-center py-4">Wishlist empty.</p>';
     }
 
@@ -1423,6 +1426,7 @@ app.get('/', (req, res) => {
       }).join('') : '<p class="text-gray-400">No orders yet.</p>';
     }
 
+    resetAllOverlaysOnStart();
     document.getElementById('searchInput')?.addEventListener('input', searchProducts);
     updateAuthUI();
     updateCartUI();
