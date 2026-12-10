@@ -8,20 +8,107 @@ const PORT = process.env.PORT || 3000;
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
+const DEFAULT_PRODUCTS = [
+  {
+    _id: 'prod-1',
+    title: 'AirPods Pro (2nd Gen)',
+    price: 49990,
+    oldPrice: 58000,
+    category: 'Mobiles',
+    image: 'https://images.unsplash.com/photo-1600294037681-c80b4cb5b434?w=500',
+    sellerEmail: 'diniduravishka649@gmail.com',
+    rating: 4.9,
+    reviewsCount: 142
+  },
+  {
+    _id: 'prod-2',
+    title: 'Samsung Galaxy A56 5G',
+    price: 89990,
+    oldPrice: 99500,
+    category: 'Mobiles',
+    image: 'https://images.unsplash.com/photo-1610945265064-0e34e5519bbf?w=500',
+    sellerEmail: 'diniduravishka649@gmail.com',
+    rating: 4.8,
+    reviewsCount: 98
+  },
+  {
+    _id: 'prod-3',
+    title: 'Nike Air Force 1 Low',
+    price: 34990,
+    oldPrice: 42000,
+    category: 'Fashion',
+    image: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=500',
+    sellerEmail: 'maheshiiherath35@gmail.com',
+    rating: 4.7,
+    reviewsCount: 84
+  },
+  {
+    _id: 'prod-4',
+    title: 'Anti-Theft Laptop Backpack',
+    price: 7990,
+    oldPrice: 10500,
+    category: 'Home & Living',
+    image: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?w=500',
+    sellerEmail: 'diniduravishka649@gmail.com',
+    rating: 4.6,
+    reviewsCount: 65
+  },
+  {
+    _id: 'prod-5',
+    title: 'AMOLED Smart Watch Ultra',
+    price: 19990,
+    oldPrice: 25000,
+    category: 'Electronics',
+    image: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=500',
+    sellerEmail: 'maheshiiherath35@gmail.com',
+    rating: 4.7,
+    reviewsCount: 110
+  },
+  {
+    _id: 'prod-6',
+    title: 'Sony Bass Wireless Headphones',
+    price: 12990,
+    oldPrice: 16500,
+    category: 'Electronics',
+    image: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=500',
+    sellerEmail: 'diniduravishka649@gmail.com',
+    rating: 4.6,
+    reviewsCount: 72
+  }
+];
+
+const memoryStore = {
+  users: [
+    {
+      _id: 'admin-1',
+      name: 'Dinidu ravishka',
+      email: 'diniduravishka649@gmail.com',
+      password: 'ACD172aus@kc',
+      role: 'admin',
+      shopName: '',
+      phone: '0707521138',
+      facePhoto: ''
+    },
+    {
+      _id: 'admin-2',
+      name: 'Maheshi herath',
+      email: 'maheshiiherath35@gmail.com',
+      password: 'PMD1512hmp#@qc',
+      role: 'admin',
+      shopName: '',
+      phone: '',
+      facePhoto: ''
+    }
+  ],
+  products: DEFAULT_PRODUCTS.slice(),
+  orders: [],
+  approvals: []
+};
+
+let dbConnected = false;
+
 const MONGO_URI = process.env.MONGO_URI;
 
-if (MONGO_URI) {
-  mongoose.connect(MONGO_URI)
-    .then(() => {
-      console.log('MongoDB Connected Successfully to KADEE.LK Marketplace!');
-      seedDatabase();
-    })
-    .catch((err) => console.error('MongoDB Connection Error:', err));
-} else {
-  console.error('MONGO_URI is missing in environment variables!');
-}
-
-// 1. User Schema
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true },
   email: { type: String, unique: true, required: true, lowercase: true, trim: true },
@@ -32,9 +119,8 @@ const userSchema = new mongoose.Schema({
   facePhoto: { type: String, default: '' },
   date: { type: Date, default: Date.now }
 });
-const User = mongoose.model('User', userSchema);
+const User = mongoose.models.User || mongoose.model('User', userSchema);
 
-// 2. Product Schema
 const productSchema = new mongoose.Schema({
   title: String,
   price: Number,
@@ -46,9 +132,8 @@ const productSchema = new mongoose.Schema({
   rating: { type: Number, default: 4.8 },
   reviewsCount: { type: Number, default: 75 }
 });
-const Product = mongoose.model('Product', productSchema);
+const Product = mongoose.models.Product || mongoose.model('Product', productSchema);
 
-// 3. Order Schema
 const orderSchema = new mongoose.Schema({
   orderCode: { type: String, unique: true },
   buyerEmail: String,
@@ -58,12 +143,12 @@ const orderSchema = new mongoose.Schema({
   totalAmount: Number,
   ownerCommission: Number,
   paymentMethod: String,
+  paymentDetails: { type: Object, default: {} },
   status: { type: String, default: 'Processing' },
   date: { type: Date, default: Date.now }
 });
-const Order = mongoose.model('Order', orderSchema);
+const Order = mongoose.models.Order || mongoose.model('Order', orderSchema);
 
-// 4. Admin Login Approval Schema (0707521138)
 const adminApprovalSchema = new mongoose.Schema({
   requestId: { type: String, unique: true },
   adminEmail: String,
@@ -73,13 +158,7 @@ const adminApprovalSchema = new mongoose.Schema({
   status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' },
   createdAt: { type: Date, default: Date.now }
 });
-const AdminApproval = mongoose.model('AdminApproval', adminApprovalSchema);
-
-async function sendOwnerApprovalSMS(adminName, adminEmail, requestId) {
-  const OWNER_PHONE = '94707521138';
-  const message = 'KADEE.LK SECURITY ALERT: Admin ' + adminName + ' (' + adminEmail + ') log wenna hadanawa. Log wenna dennada epada? Req: ' + requestId;
-  console.log('[SMS TO ' + OWNER_PHONE + ']: ' + message);
-}
+const AdminApproval = mongoose.models.AdminApproval || mongoose.model('AdminApproval', adminApprovalSchema);
 
 async function seedDatabase() {
   try {
@@ -97,43 +176,82 @@ async function seedDatabase() {
 
     const count = await Product.countDocuments();
     if (count === 0) {
-      await Product.insertMany([
-        { title: 'AirPods Pro (2nd Gen)', price: 49990, oldPrice: 58000, category: 'Mobiles', image: 'https://images.unsplash.com/photo-1600294037681-c80b4cb5b434?w=500', sellerEmail: 'diniduravishka649@gmail.com', rating: 4.9, reviewsCount: 142 },
-        { title: 'Samsung Galaxy A56 5G', price: 89990, oldPrice: 99500, category: 'Mobiles', image: 'https://images.unsplash.com/photo-1610945265064-0e34e5519bbf?w=500', sellerEmail: 'diniduravishka649@gmail.com', rating: 4.8, reviewsCount: 98 },
-        { title: 'Nike Air Force 1 Low', price: 34990, oldPrice: 42000, category: 'Fashion', image: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=500', sellerEmail: 'maheshiiherath35@gmail.com', rating: 4.7, reviewsCount: 84 },
-        { title: 'Anti-Theft Laptop Backpack', price: 7990, oldPrice: 10500, category: 'Home & Living', image: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?w=500', sellerEmail: 'diniduravishka649@gmail.com', rating: 4.6, reviewsCount: 65 },
-        { title: 'AMOLED Smart Watch Ultra', price: 19990, oldPrice: 25000, category: 'Electronics', image: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=500', sellerEmail: 'maheshiiherath35@gmail.com', rating: 4.7, reviewsCount: 110 },
-        { title: 'Sony Bass Wireless Headphones', price: 12990, oldPrice: 16500, category: 'Electronics', image: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=500', sellerEmail: 'diniduravishka649@gmail.com', rating: 4.6, reviewsCount: 72 }
-      ]);
-      console.log('KADEE.LK products seeded successfully!');
+      await Product.insertMany(DEFAULT_PRODUCTS.map((p) => {
+        const copy = Object.assign({}, p);
+        delete copy._id;
+        return copy;
+      }));
     }
   } catch (err) {
-    console.error('Error in database seeding:', err);
+    console.error('Seed error:', err.message);
   }
 }
 
-// Buyer & Seller Registration
+if (MONGO_URI) {
+  mongoose.connect(MONGO_URI)
+    .then(async () => {
+      dbConnected = true;
+      console.log('MongoDB Connected Successfully to KADEE.LK Marketplace!');
+      await seedDatabase();
+    })
+    .catch((err) => {
+      dbConnected = false;
+      console.error('MongoDB Connection Error (using fallback store):', err.message);
+    });
+} else {
+  console.log('MONGO_URI not set; running KADEE.LK with built-in store.');
+}
+
+async function sendOwnerApprovalSMS(adminName, adminEmail, requestId) {
+  const OWNER_PHONE = '94707521138';
+  const message = 'KADEE.LK SECURITY ALERT: Admin ' + adminName + ' (' + adminEmail + ') log wenna hadanawa. Log wenna dennada epada? Req: ' + requestId;
+  console.log('[SMS TO ' + OWNER_PHONE + ']: ' + message);
+}
+
+// Register (Buyer & Seller)
 app.post('/api/register', async (req, res) => {
   try {
     const { name, email, password, role, shopName, phone } = req.body;
     if (!name || !email || !password) {
       return res.status(400).json({ error: 'Name, Email, and Password are required!' });
     }
-    const cleanEmail = email.trim().toLowerCase();
-    const existingUser = await User.findOne({ email: cleanEmail });
-    if (existingUser) {
-      return res.status(400).json({ error: 'This email is already registered! Please login.' });
-    }
+    const cleanEmail = String(email).trim().toLowerCase();
     const assignedRole = role === 'seller' ? 'seller' : 'buyer';
-    const newUser = new User({
-      name: name.trim(),
+    const cleanShop = assignedRole === 'seller' ? (String(shopName || '').trim() || String(name).trim() + "'s Store") : '';
+    const cleanPhone = phone ? String(phone).trim() : '';
+
+    if (dbConnected) {
+      const existing = await User.findOne({ email: cleanEmail });
+      if (existing) return res.status(400).json({ error: 'This email is already registered!' });
+      const created = await new User({
+        name: String(name).trim(),
+        email: cleanEmail,
+        password: String(password).trim(),
+        role: assignedRole,
+        shopName: cleanShop,
+        phone: cleanPhone
+      }).save();
+      return res.json({
+        success: true,
+        message: (assignedRole === 'seller' ? 'Seller' : 'Buyer') + ' account created successfully!',
+        user: { _id: created._id, name: created.name, email: created.email, role: created.role, shopName: created.shopName }
+      });
+    }
+
+    if (memoryStore.users.some((u) => u.email === cleanEmail)) {
+      return res.status(400).json({ error: 'This email is already registered!' });
+    }
+    const newUser = {
+      _id: 'usr-' + Date.now(),
+      name: String(name).trim(),
       email: cleanEmail,
-      password: password.trim(),
+      password: String(password).trim(),
       role: assignedRole,
-      shopName: assignedRole === 'seller' ? (shopName || name.trim() + "'s Store") : '',
-      phone: phone ? phone.trim() : ''
-    });
-    await newUser.save();
+      shopName: cleanShop,
+      phone: cleanPhone,
+      facePhoto: ''
+    };
+    memoryStore.users.push(newUser);
     res.json({
       success: true,
       message: (assignedRole === 'seller' ? 'Seller' : 'Buyer') + ' account created successfully!',
@@ -147,12 +265,21 @@ app.post('/api/register', async (req, res) => {
 // Login
 app.post('/api/login', async (req, res) => {
   try {
-    const loginInput = req.body.email ? req.body.email.trim() : '';
-    const passwordInput = req.body.password ? req.body.password.trim() : '';
-    const user = await User.findOne({
-      $or: [{ email: loginInput.toLowerCase() }, { name: loginInput }],
-      password: passwordInput
-    });
+    const loginInput = req.body.email ? String(req.body.email).trim() : '';
+    const passwordInput = req.body.password ? String(req.body.password).trim() : '';
+
+    let user = null;
+    if (dbConnected) {
+      user = await User.findOne({
+        $or: [{ email: loginInput.toLowerCase() }, { name: loginInput }],
+        password: passwordInput
+      });
+    }
+    if (!user) {
+      user = memoryStore.users.find((u) =>
+        (u.email === loginInput.toLowerCase() || u.name === loginInput) && u.password === passwordInput
+      );
+    }
     if (!user) return res.status(400).json({ error: 'Invalid username/email or password!' });
 
     if (user.role === 'admin') {
@@ -163,20 +290,30 @@ app.post('/api/login', async (req, res) => {
         adminInfo: { email: user.email, name: user.name, role: user.role }
       });
     }
-    res.json({ success: true, user: { _id: user._id, name: user.name, email: user.email, role: user.role, shopName: user.shopName } });
+
+    res.json({
+      success: true,
+      user: { _id: user._id, name: user.name, email: user.email, role: user.role, shopName: user.shopName || '' }
+    });
   } catch (err) {
     res.status(500).json({ error: 'Login failed' });
   }
 });
 
-// Save Admin Face Photo
+// Register Admin Face Photo
 app.post('/api/admin/register-face', async (req, res) => {
   try {
     const { email, facePhoto } = req.body;
     if (!email || !facePhoto) return res.status(400).json({ error: 'Email and Face Photo required' });
-    const admin = await User.findOneAndUpdate({ email: email.toLowerCase(), role: 'admin' }, { facePhoto }, { new: true });
-    if (!admin) return res.status(404).json({ error: 'Admin account not found' });
-    res.json({ success: true, message: 'Face ID photo registered for ' + admin.name + '!' });
+    const cleanEmail = String(email).toLowerCase();
+
+    const memAdmin = memoryStore.users.find((u) => u.email === cleanEmail && u.role === 'admin');
+    if (memAdmin) memAdmin.facePhoto = facePhoto;
+
+    if (dbConnected) {
+      await User.findOneAndUpdate({ email: cleanEmail, role: 'admin' }, { facePhoto });
+    }
+    res.json({ success: true, message: 'Face ID photo registered for ' + cleanEmail + '!' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to save Face ID photo' });
   }
@@ -186,119 +323,194 @@ app.post('/api/admin/register-face', async (req, res) => {
 app.post('/api/admin/request-approval', async (req, res) => {
   try {
     const { email, capturedFace } = req.body;
-    const admin = await User.findOne({ email: email.toLowerCase(), role: 'admin' });
-    if (!admin) return res.status(404).json({ error: 'Admin not found' });
-    if (!admin.facePhoto && capturedFace) {
-      admin.facePhoto = capturedFace;
-      await admin.save();
+    const cleanEmail = String(email || '').toLowerCase();
+    const memAdmin = memoryStore.users.find((u) => u.email === cleanEmail && u.role === 'admin');
+    if (memAdmin && !memAdmin.facePhoto && capturedFace) memAdmin.facePhoto = capturedFace;
+
+    if (dbConnected) {
+      const dbAdmin = await User.findOne({ email: cleanEmail, role: 'admin' });
+      if (dbAdmin && !dbAdmin.facePhoto && capturedFace) {
+        dbAdmin.facePhoto = capturedFace;
+        await dbAdmin.save();
+      }
     }
+
     const requestId = 'ADM-' + crypto.randomBytes(3).toString('hex').toUpperCase();
-    const approval = new AdminApproval({
+    const adminName = memAdmin ? memAdmin.name : cleanEmail;
+
+    const record = {
       requestId,
-      adminEmail: admin.email,
-      adminName: admin.name,
+      adminEmail: cleanEmail,
+      adminName,
       capturedFace: capturedFace || '',
       approverPhone: '0707521138',
       status: 'pending'
-    });
-    await approval.save();
-    await sendOwnerApprovalSMS(admin.name, admin.email, requestId);
+    };
+    memoryStore.approvals.push(record);
+
+    if (dbConnected) {
+      await new AdminApproval(record).save();
+    }
+
+    await sendOwnerApprovalSMS(adminName, cleanEmail, requestId);
     res.json({ success: true, requestId, approverPhone: '0707521138', message: 'Approval request sent to 0707521138.' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to initiate admin approval' });
   }
 });
 
-// Poll Approval Status
 app.get('/api/admin/approval-status/:requestId', async (req, res) => {
   try {
-    const reqDoc = await AdminApproval.findOne({ requestId: req.params.requestId });
-    if (!reqDoc) return res.status(404).json({ error: 'Request not found' });
-    if (reqDoc.status === 'approved') {
-      const adminUser = await User.findOne({ email: reqDoc.adminEmail });
-      return res.json({ status: 'approved', user: { _id: adminUser._id, name: adminUser.name, email: adminUser.email, role: adminUser.role } });
+    const reqId = req.params.requestId;
+    let doc = memoryStore.approvals.find((a) => a.requestId === reqId);
+    if (dbConnected) {
+      const dbDoc = await AdminApproval.findOne({ requestId: reqId });
+      if (dbDoc) doc = dbDoc;
     }
-    res.json({ status: reqDoc.status });
+    if (!doc) return res.status(404).json({ error: 'Request not found' });
+
+    if (doc.status === 'approved') {
+      const adminUser = memoryStore.users.find((u) => u.email === doc.adminEmail) || {
+        _id: 'admin',
+        name: doc.adminName,
+        email: doc.adminEmail,
+        role: 'admin'
+      };
+      return res.json({
+        status: 'approved',
+        user: { _id: adminUser._id, name: adminUser.name, email: adminUser.email, role: 'admin' }
+      });
+    }
+    res.json({ status: doc.status });
   } catch (err) {
     res.status(500).json({ error: 'Error checking approval status' });
   }
 });
 
-// Approve / Reject Admin Login
 app.post('/api/admin/respond-approval', async (req, res) => {
   try {
     const { requestId, decision } = req.body;
-    const updated = await AdminApproval.findOneAndUpdate(
-      { requestId },
-      { status: decision === 'approved' ? 'approved' : 'rejected' },
-      { new: true }
-    );
-    if (!updated) return res.status(404).json({ error: 'Approval request not found' });
-    res.json({ success: true, status: updated.status });
+    const nextStatus = decision === 'approved' ? 'approved' : 'rejected';
+    const mem = memoryStore.approvals.find((a) => a.requestId === requestId);
+    if (mem) mem.status = nextStatus;
+
+    if (dbConnected) {
+      await AdminApproval.findOneAndUpdate({ requestId }, { status: nextStatus });
+    }
+    res.json({ success: true, status: nextStatus });
   } catch (err) {
     res.status(500).json({ error: 'Failed to update approval' });
   }
 });
 
-// Products
+// Products (Always returns products even if DB is offline)
 app.get('/api/products', async (req, res) => {
   try {
-    const products = await Product.find({}).sort({ _id: -1 });
-    res.json(products);
+    if (dbConnected) {
+      const dbProducts = await Product.find({}).sort({ _id: -1 });
+      if (dbProducts && dbProducts.length > 0) return res.json(dbProducts);
+    }
+    res.json(memoryStore.products);
   } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch products' });
+    res.json(memoryStore.products);
   }
 });
 
 app.post('/api/products', async (req, res) => {
   try {
     const { title, price, oldPrice, category, image, description, sellerEmail } = req.body;
-    const newProduct = new Product({
-      title,
+    const newProd = {
+      _id: 'prod-' + Date.now(),
+      title: String(title).trim(),
       price: Number(price),
       oldPrice: oldPrice ? Number(oldPrice) : Math.round(Number(price) * 1.15),
-      category,
-      image,
-      description,
-      sellerEmail
-    });
-    await newProduct.save();
+      category: category || 'Electronics',
+      image: image || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=500',
+      description: description || 'Authentic product on KADEE.LK',
+      sellerEmail: sellerEmail || 'seller@kadee.lk',
+      rating: 4.8,
+      reviewsCount: 25
+    };
+    memoryStore.products.unshift(newProd);
+
+    if (dbConnected) {
+      const copy = Object.assign({}, newProd);
+      delete copy._id;
+      await new Product(copy).save();
+    }
     res.json({ success: true, message: 'Product added successfully!' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to add product' });
   }
 });
 
-// Checkout + Owner 10% Commission
+// Checkout + Bank/Card Details + 10% Owner Commission
 app.post('/api/checkout', async (req, res) => {
   try {
-    const { buyerEmail, buyerName, shippingAddress, items, totalAmount, paymentMethod } = req.body;
+    const { buyerEmail, buyerName, shippingAddress, items, totalAmount, paymentMethod, paymentDetails } = req.body;
+    const numericTotal = Number(totalAmount);
+    if (!Array.isArray(items) || items.length === 0 || Number.isNaN(numericTotal) || numericTotal <= 0) {
+      return res.status(400).json({ error: 'Your cart is empty or total is invalid!' });
+    }
+
+    if (paymentMethod === 'Bank Transfer') {
+      const p = paymentDetails || {};
+      if (!p.senderBank || !p.senderAccountOrRef || !p.depositorName) {
+        return res.status(400).json({ error: 'Please enter Bank Name, Account/Slip Reference, and Depositor Name!' });
+      }
+    }
+
+    if (paymentMethod === 'Card Payment') {
+      const p = paymentDetails || {};
+      const digitsOnly = String(p.cardLast4 || p.cardNumber || '').replace(/\D/g, '');
+      if (!p.cardHolder || digitsOnly.length < 4) {
+        return res.status(400).json({ error: 'Please enter valid Cardholder Name and Card Number!' });
+      }
+    }
+
     const orderCode = 'KD-' + Math.floor(100000 + Math.random() * 900000);
-    const ownerCommission = Math.round(Number(totalAmount) * 0.10);
-    const newOrder = new Order({
+    const ownerCommission = Math.round(numericTotal * 0.10);
+    const status = paymentMethod === 'Bank Transfer'
+      ? 'Pending Bank Slip Verification'
+      : (paymentMethod === 'Card Payment' ? 'Paid Online (Card)' : 'Confirmed & Processing');
+
+    const newOrder = {
       orderCode,
-      buyerEmail,
+      buyerEmail: buyerEmail || 'guest@kadee.lk',
       buyerName: buyerName || 'Valued Customer',
       shippingAddress: shippingAddress || 'Sri Lanka',
       items,
-      totalAmount: Number(totalAmount),
+      totalAmount: numericTotal,
       ownerCommission,
-      paymentMethod,
-      status: 'Confirmed & Processing'
-    });
-    await newOrder.save();
-    res.json({ success: true, orderCode, message: 'Order placed! Your Tracking ID is ' + orderCode });
+      paymentMethod: paymentMethod || 'Cash on Delivery',
+      paymentDetails: paymentDetails || {},
+      status,
+      date: new Date().toISOString()
+    };
+
+    memoryStore.orders.unshift(newOrder);
+    if (dbConnected) {
+      await new Order(newOrder).save();
+    }
+
+    res.json({ success: true, orderCode, message: 'Order placed! Tracking ID: ' + orderCode });
   } catch (err) {
-    res.status(500).json({ error: 'Checkout failed' });
+    res.status(500).json({ error: 'Checkout failed: ' + err.message });
   }
 });
 
 // Track Order
 app.get('/api/orders/track/:orderCode', async (req, res) => {
   try {
-    const code = req.params.orderCode.trim().toUpperCase();
-    const order = await Order.findOne({ orderCode: code });
-    if (!order) return res.status(404).json({ error: 'Order ID not found! Please check your Tracking Code.' });
+    const code = String(req.params.orderCode || '').trim().toUpperCase();
+    let order = null;
+    if (dbConnected) {
+      order = await Order.findOne({ orderCode: code });
+    }
+    if (!order) {
+      order = memoryStore.orders.find((o) => String(o.orderCode).toUpperCase() === code);
+    }
+    if (!order) return res.status(404).json({ error: 'Order ID not found! Check your Tracking ID.' });
     res.json({ success: true, order });
   } catch (err) {
     res.status(500).json({ error: 'Failed to track order' });
@@ -308,23 +520,37 @@ app.get('/api/orders/track/:orderCode', async (req, res) => {
 // Admin Stats & Owner Income
 app.get('/api/admin/stats', async (req, res) => {
   try {
-    const totalUsers = await User.countDocuments();
-    const buyerCount = await User.countDocuments({ role: 'buyer' });
-    const sellerCount = await User.countDocuments({ role: 'seller' });
-    const adminCount = await User.countDocuments({ role: 'admin' });
-    const admins = await User.find({ role: 'admin' }, 'name email facePhoto');
-    const products = await Product.find({});
-    const orders = await Order.find({}).sort({ date: -1 });
+    let users = memoryStore.users.slice();
+    let products = memoryStore.products.slice();
+    let orders = memoryStore.orders.slice();
+
+    if (dbConnected) {
+      const dbUsers = await User.find({});
+      const dbProds = await Product.find({});
+      const dbOrders = await Order.find({}).sort({ date: -1 });
+      if (dbUsers.length) users = dbUsers;
+      if (dbProds.length) products = dbProds;
+      if (dbOrders.length) orders = dbOrders;
+    }
+
+    const buyerCount = users.filter((u) => u.role === 'buyer').length;
+    const sellerCount = users.filter((u) => u.role === 'seller').length;
+    const adminCount = users.filter((u) => u.role === 'admin').length;
+    const admins = users.filter((u) => u.role === 'admin').map((a) => ({
+      name: a.name,
+      email: a.email,
+      facePhoto: a.facePhoto || ''
+    }));
 
     let grossRevenue = 0;
     let ownerNetIncome = 0;
     orders.forEach((o) => {
-      grossRevenue += (o.totalAmount || 0);
-      ownerNetIncome += (o.ownerCommission || Math.round((o.totalAmount || 0) * 0.10));
+      grossRevenue += Number(o.totalAmount || 0);
+      ownerNetIncome += Number(o.ownerCommission || Math.round(Number(o.totalAmount || 0) * 0.10));
     });
 
     res.json({
-      totalUsers,
+      totalUsers: users.length,
       buyerCount,
       sellerCount,
       adminCount,
@@ -346,7 +572,7 @@ app.get('/', (req, res) => {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>KADEE.LK - Sri Lanka's #1 Luxury Online Marketplace</title>
+  <title>KADEE.LK - Sri Lanka's #1 Online Marketplace</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
   <style>
@@ -458,7 +684,7 @@ app.get('/', (req, res) => {
         <div id="adminFaceProfilesGrid" class="grid grid-cols-1 md:grid-cols-2 gap-6"></div>
       </div>
 
-      <h4 class="font-black text-xl mb-4 text-gray-900">Recent Orders & Owner Income</h4>
+      <h4 class="font-black text-xl mb-4 text-gray-900">Recent Orders & Payment Details</h4>
       <div id="directAdminOrdersList" class="space-y-3 text-sm"></div>
     </div>
   </div>
@@ -596,15 +822,48 @@ app.get('/', (req, res) => {
         </div>
         <div id="cartItemsContainer" class="mt-4 space-y-3 overflow-y-auto flex-1"></div>
       </div>
-      <div class="border-t pt-4 space-y-3">
-        <div class="flex justify-between font-black text-lg"><span>Total</span><span id="drawerTotal" class="text-amber-600">Rs. 0</span></div>
-        <input type="text" id="checkoutAddress" placeholder="Delivery Address in Sri Lanka" class="w-full px-3 py-2 rounded-xl border text-sm" />
-        <select id="paymentMethod" class="w-full px-3 py-2 rounded-xl border text-sm bg-white">
-          <option value="Cash on Delivery">Cash on Delivery</option>
-          <option value="Card Payment">Card Payment</option>
-          <option value="Bank Transfer">Bank Transfer</option>
-        </select>
-        <button onclick="handleCheckout()" class="w-full gold-bg py-3 rounded-xl font-extrabold text-sm">Checkout Now</button>
+
+      <div class="border-t pt-4 space-y-2.5 max-h-[58vh] overflow-y-auto pr-1">
+        <div class="flex justify-between font-black text-lg">
+          <span>Total</span>
+          <span id="drawerTotal" class="text-amber-600">Rs. 0</span>
+        </div>
+
+        <input type="text" id="checkoutAddress" placeholder="Delivery Address in Sri Lanka" class="w-full px-3 py-2 rounded-xl border text-xs" />
+
+        <div>
+          <label class="block text-[11px] font-bold uppercase text-gray-600 mb-1">Payment Method</label>
+          <select id="paymentMethod" onchange="togglePaymentFields()" class="w-full px-3 py-2 rounded-xl border text-xs bg-white font-semibold">
+            <option value="Cash on Delivery">Cash on Delivery</option>
+            <option value="Bank Transfer">Bank Transfer (Online Deposit)</option>
+            <option value="Card Payment">Card Payment (VISA / Master)</option>
+          </select>
+        </div>
+
+        <div id="bankTransferBox" class="hidden bg-amber-50 border border-amber-300 p-3 rounded-2xl space-y-2 text-xs">
+          <div class="bg-white p-2.5 rounded-xl border border-amber-200">
+            <p class="font-black text-amber-900">KADEE.LK Official Bank Account</p>
+            <p class="text-[11px] text-gray-700 mt-0.5"><strong>Bank:</strong> Commercial Bank / Sampath Bank</p>
+            <p class="text-[11px] text-gray-700"><strong>Account No:</strong> 8090123456 (KADEE LK)</p>
+            <p class="text-[11px] text-gray-700"><strong>Branch:</strong> Colombo / Uva Paranagama</p>
+          </div>
+          <input type="text" id="senderBankName" placeholder="Your Bank Name (e.g., BOC, HNB, Sampath)" class="w-full px-3 py-2 rounded-xl border bg-white text-xs" />
+          <input type="text" id="senderAccountOrRef" placeholder="Your Account No. or Transfer Slip Ref" class="w-full px-3 py-2 rounded-xl border bg-white text-xs" />
+          <input type="text" id="depositorName" placeholder="Depositor Full Name" class="w-full px-3 py-2 rounded-xl border bg-white text-xs" />
+        </div>
+
+        <div id="cardPaymentBox" class="hidden bg-blue-50 border border-blue-200 p-3 rounded-2xl space-y-2 text-xs">
+          <p class="font-black text-blue-900">Online Card Details</p>
+          <input type="text" id="cardHolderName" placeholder="Cardholder Name" class="w-full px-3 py-2 rounded-xl border bg-white text-xs" />
+          <input type="text" id="cardNumberInput" maxlength="19" placeholder="Card Number (XXXX XXXX XXXX XXXX)" class="w-full px-3 py-2 rounded-xl border bg-white text-xs" />
+          <div class="grid grid-cols-2 gap-2">
+            <input type="text" id="cardExpiryInput" maxlength="5" placeholder="MM/YY" class="w-full px-3 py-2 rounded-xl border bg-white text-xs" />
+            <input type="password" id="cardCvvInput" maxlength="4" placeholder="CVV" class="w-full px-3 py-2 rounded-xl border bg-white text-xs" />
+          </div>
+        </div>
+
+        <p id="checkoutError" class="text-red-600 text-xs font-bold hidden"></p>
+        <button id="checkoutSubmitBtn" onclick="handleCheckout()" class="w-full gold-bg py-3 rounded-xl font-extrabold text-sm">Checkout Now</button>
       </div>
     </div>
   </div>
@@ -675,7 +934,16 @@ app.get('/', (req, res) => {
   </div>
 
   <script>
-    let allProducts = [];
+    const FALLBACK_PRODUCTS = [
+      { _id: 'prod-1', title: 'AirPods Pro (2nd Gen)', price: 49990, category: 'Mobiles', image: 'https://images.unsplash.com/photo-1600294037681-c80b4cb5b434?w=500' },
+      { _id: 'prod-2', title: 'Samsung Galaxy A56 5G', price: 89990, category: 'Mobiles', image: 'https://images.unsplash.com/photo-1610945265064-0e34e5519bbf?w=500' },
+      { _id: 'prod-3', title: 'Nike Air Force 1 Low', price: 34990, category: 'Fashion', image: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=500' },
+      { _id: 'prod-4', title: 'Anti-Theft Laptop Backpack', price: 7990, category: 'Home & Living', image: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?w=500' },
+      { _id: 'prod-5', title: 'AMOLED Smart Watch Ultra', price: 19990, category: 'Electronics', image: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=500' },
+      { _id: 'prod-6', title: 'Sony Bass Wireless Headphones', price: 12990, category: 'Electronics', image: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=500' }
+    ];
+
+    let allProducts = FALLBACK_PRODUCTS.slice();
     let cart = JSON.parse(localStorage.getItem('kadee_cart') || '[]');
     let wishlist = JSON.parse(localStorage.getItem('kadee_wishlist') || '[]');
     let currentUser = JSON.parse(localStorage.getItem('kadee_user') || 'null');
@@ -873,9 +1141,19 @@ app.get('/', (req, res) => {
     function logout() { currentUser = null; localStorage.removeItem('kadee_user'); updateAuthUI(); }
 
     async function fetchProducts() {
-      const res = await fetch('/api/products');
-      allProducts = await res.json();
       renderProducts(allProducts);
+      try {
+        const res = await fetch('/api/products');
+        if (res.ok) {
+          const list = await res.json();
+          if (Array.isArray(list) && list.length > 0) {
+            allProducts = list;
+            renderProducts(allProducts);
+          }
+        }
+      } catch (e) {
+        renderProducts(allProducts);
+      }
     }
 
     function renderProducts(list) {
@@ -944,6 +1222,13 @@ app.get('/', (req, res) => {
 
     function toggleCart() { document.getElementById('cartDrawer').classList.toggle('hidden'); }
 
+    function togglePaymentFields() {
+      const method = document.getElementById('paymentMethod').value;
+      document.getElementById('bankTransferBox').classList.toggle('hidden', method !== 'Bank Transfer');
+      document.getElementById('cardPaymentBox').classList.toggle('hidden', method !== 'Card Payment');
+      document.getElementById('checkoutError').classList.add('hidden');
+    }
+
     function toggleWishlist(id) {
       const p = allProducts.find((x) => x._id === id);
       if (!p) return;
@@ -965,29 +1250,93 @@ app.get('/', (req, res) => {
     function openWishlistModal() { updateWishlistUI(); openModal('wishlistModal'); }
 
     async function handleCheckout() {
-      if (!cart.length) return alert('Cart is empty.');
+      const errEl = document.getElementById('checkoutError');
+      const btn = document.getElementById('checkoutSubmitBtn');
+      errEl.classList.add('hidden');
+
+      if (!cart.length) {
+        errEl.textContent = 'Your cart is empty.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      const paymentMethod = document.getElementById('paymentMethod').value;
+      const shippingAddress = document.getElementById('checkoutAddress').value.trim() || 'Sri Lanka';
       const totalAmount = cart.reduce((s, i) => s + i.price * i.qty, 0);
-      const res = await fetch('/api/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          buyerEmail: currentUser ? currentUser.email : 'guest@kadee.lk',
-          buyerName: currentUser ? currentUser.name : 'Guest',
-          shippingAddress: document.getElementById('checkoutAddress').value || 'Sri Lanka',
-          items: cart,
-          totalAmount,
-          paymentMethod: document.getElementById('paymentMethod').value
-        })
-      });
-      const data = await res.json();
-      if (res.ok) {
+      let paymentDetails = {};
+
+      if (paymentMethod === 'Bank Transfer') {
+        const senderBank = document.getElementById('senderBankName').value.trim();
+        const senderAccountOrRef = document.getElementById('senderAccountOrRef').value.trim();
+        const depositorName = document.getElementById('depositorName').value.trim();
+        if (!senderBank || !senderAccountOrRef || !depositorName) {
+          errEl.textContent = 'Bank Transfer සඳහා Bank Name, Account/Slip Reference, සහ Depositor Name ඇතුළත් කරන්න.';
+          errEl.classList.remove('hidden');
+          return;
+        }
+        paymentDetails = { senderBank, senderAccountOrRef, depositorName };
+      }
+
+      if (paymentMethod === 'Card Payment') {
+        const cardHolder = document.getElementById('cardHolderName').value.trim();
+        const rawCard = document.getElementById('cardNumberInput').value.replace(/\D/g, '');
+        const cardExpiry = document.getElementById('cardExpiryInput').value.trim();
+        const cardCvv = document.getElementById('cardCvvInput').value.trim();
+        if (!cardHolder || rawCard.length < 12 || !cardExpiry || cardCvv.length < 3) {
+          errEl.textContent = 'Card Payment සඳහා Cardholder Name, Card Number, Expiry, සහ CVV හරියට දාන්න.';
+          errEl.classList.remove('hidden');
+          return;
+        }
+        paymentDetails = {
+          cardHolder,
+          cardLast4: rawCard.slice(-4),
+          cardExpiry
+        };
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Processing Payment...';
+
+      try {
+        const res = await fetch('/api/checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            buyerEmail: currentUser ? currentUser.email : 'guest@kadee.lk',
+            buyerName: currentUser ? currentUser.name : 'Guest',
+            shippingAddress,
+            items: cart,
+            totalAmount,
+            paymentMethod,
+            paymentDetails
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errEl.textContent = data.error || 'Online payment failed.';
+          errEl.classList.remove('hidden');
+          return;
+        }
         alert(data.message);
         cart = [];
         localStorage.setItem('kadee_cart', '[]');
+        document.getElementById('senderBankName').value = '';
+        document.getElementById('senderAccountOrRef').value = '';
+        document.getElementById('depositorName').value = '';
+        document.getElementById('cardHolderName').value = '';
+        document.getElementById('cardNumberInput').value = '';
+        document.getElementById('cardExpiryInput').value = '';
+        document.getElementById('cardCvvInput').value = '';
         updateCartUI();
         toggleCart();
         if (currentUser && currentUser.role === 'admin') loadAdminStats();
-      } else alert(data.error);
+      } catch (err) {
+        errEl.textContent = 'Network error while processing payment.';
+        errEl.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Checkout Now';
+      }
     }
 
     async function trackOrderNow() {
@@ -998,7 +1347,7 @@ app.get('/', (req, res) => {
       box.classList.remove('hidden');
       if (!res.ok) { box.innerHTML = '<p class="text-red-600 font-bold">' + data.error + '</p>'; return; }
       const o = data.order;
-      box.innerHTML = '<p><strong>Order:</strong> #' + o.orderCode + '</p><p><strong>Status:</strong> ' + o.status + '</p><p><strong>Total:</strong> ' + formatRs(o.totalAmount) + '</p><p><strong>Address:</strong> ' + o.shippingAddress + '</p>';
+      box.innerHTML = '<p><strong>Order:</strong> #' + o.orderCode + '</p><p><strong>Status:</strong> ' + o.status + '</p><p><strong>Payment:</strong> ' + o.paymentMethod + '</p><p><strong>Total:</strong> ' + formatRs(o.totalAmount) + '</p><p><strong>Address:</strong> ' + o.shippingAddress + '</p>';
     }
 
     async function handleAddProduct(e) {
@@ -1041,11 +1390,16 @@ app.get('/', (req, res) => {
         '<label class="inline-block mt-2 bg-amber-100 text-amber-900 px-3 py-1 rounded-lg text-xs font-bold cursor-pointer">Upload Face Photo<input type="file" accept="image/*" class="hidden" onchange="uploadAdminFacePhoto(\'' + a.email + '\', this)" /></label></div></div>'
       ).join('');
 
-      document.getElementById('directAdminOrdersList').innerHTML = (stats.orders || []).length ? stats.orders.map((o) =>
-        '<div class="p-3 bg-gray-50 rounded-xl border flex justify-between items-center">' +
-        '<div><p class="font-bold">#' + (o.orderCode || '') + ' • ' + (o.buyerEmail || '') + '</p><p class="text-xs text-gray-500">Total: ' + formatRs(o.totalAmount) + '</p></div>' +
-        '<span class="bg-green-100 text-green-800 px-3 py-1 rounded-lg text-xs font-black">Owner Income: +' + formatRs(o.ownerCommission || Math.round((o.totalAmount || 0) * 0.1)) + '</span></div>'
-      ).join('') : '<p class="text-gray-400">No orders yet.</p>';
+      document.getElementById('directAdminOrdersList').innerHTML = (stats.orders || []).length ? stats.orders.map((o) => {
+        const pd = o.paymentDetails || {};
+        const payInfo = o.paymentMethod === 'Bank Transfer'
+          ? 'Bank: ' + (pd.senderBank || '-') + ' | Ref/Acc: ' + (pd.senderAccountOrRef || '-') + ' | By: ' + (pd.depositorName || '-')
+          : (o.paymentMethod === 'Card Payment' ? 'Card ending •••• ' + (pd.cardLast4 || '----') + ' (' + (pd.cardHolder || '') + ')' : (o.paymentMethod || 'COD'));
+        return '<div class="p-3 bg-gray-50 rounded-xl border flex flex-wrap justify-between items-center gap-2">' +
+          '<div><p class="font-bold">#' + (o.orderCode || '') + ' • ' + (o.buyerEmail || '') + ' (' + (o.status || '') + ')</p>' +
+          '<p class="text-xs text-gray-500">Total: ' + formatRs(o.totalAmount) + ' | ' + payInfo + '</p></div>' +
+          '<span class="bg-green-100 text-green-800 px-3 py-1 rounded-lg text-xs font-black">Owner Income: +' + formatRs(o.ownerCommission || Math.round((o.totalAmount || 0) * 0.1)) + '</span></div>';
+      }).join('') : '<p class="text-gray-400">No orders yet.</p>';
     }
 
     document.getElementById('searchInput')?.addEventListener('input', searchProducts);
