@@ -8,6 +8,17 @@ const PORT = process.env.PORT || 3000;
 app.use(express.json({ limit: '15mb' }));
 app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
+const SVG_PLACEHOLDER =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">' +
+      '<rect width="400" height="300" fill="#18181b"/>' +
+      '<rect x="20" y="20" width="360" height="260" rx="18" fill="none" stroke="#f3ba2f" stroke-width="3"/>' +
+      '<text x="200" y="142" fill="#f3ba2f" font-family="Arial,sans-serif" font-size="26" font-weight="bold" text-anchor="middle">KADEE.LK</text>' +
+      '<text x="200" y="175" fill="#d4d4d8" font-family="Arial,sans-serif" font-size="14" text-anchor="middle">Authentic Sri Lankan Store</text>' +
+    '</svg>'
+  );
+
 const DEFAULT_PRODUCTS = [
   {
     _id: 'prod-1',
@@ -15,7 +26,7 @@ const DEFAULT_PRODUCTS = [
     price: 49990,
     oldPrice: 58000,
     category: 'Mobiles',
-    image: 'https://images.unsplash.com/photo-1600294037681-c80b4cb5b434?w=500',
+    image: SVG_PLACEHOLDER,
     sellerEmail: 'diniduravishka649@gmail.com',
     rating: 4.9,
     reviewsCount: 142
@@ -26,7 +37,7 @@ const DEFAULT_PRODUCTS = [
     price: 89990,
     oldPrice: 99500,
     category: 'Mobiles',
-    image: 'https://images.unsplash.com/photo-1610945265064-0e34e5519bbf?w=500',
+    image: SVG_PLACEHOLDER,
     sellerEmail: 'diniduravishka649@gmail.com',
     rating: 4.8,
     reviewsCount: 98
@@ -37,7 +48,7 @@ const DEFAULT_PRODUCTS = [
     price: 34990,
     oldPrice: 42000,
     category: 'Fashion',
-    image: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=500',
+    image: SVG_PLACEHOLDER,
     sellerEmail: 'maheshiiherath35@gmail.com',
     rating: 4.7,
     reviewsCount: 84
@@ -48,7 +59,7 @@ const DEFAULT_PRODUCTS = [
     price: 7990,
     oldPrice: 10500,
     category: 'Home & Living',
-    image: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?w=500',
+    image: SVG_PLACEHOLDER,
     sellerEmail: 'diniduravishka649@gmail.com',
     rating: 4.6,
     reviewsCount: 65
@@ -59,7 +70,7 @@ const DEFAULT_PRODUCTS = [
     price: 19990,
     oldPrice: 25000,
     category: 'Electronics',
-    image: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=500',
+    image: SVG_PLACEHOLDER,
     sellerEmail: 'maheshiiherath35@gmail.com',
     rating: 4.7,
     reviewsCount: 110
@@ -70,7 +81,7 @@ const DEFAULT_PRODUCTS = [
     price: 12990,
     oldPrice: 16500,
     category: 'Electronics',
-    image: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=500',
+    image: SVG_PLACEHOLDER,
     sellerEmail: 'diniduravishka649@gmail.com',
     rating: 4.6,
     reviewsCount: 72
@@ -106,7 +117,6 @@ const memoryStore = {
 };
 
 let dbConnected = false;
-
 const MONGO_URI = process.env.MONGO_URI;
 
 const userSchema = new mongoose.Schema({
@@ -176,11 +186,13 @@ async function seedDatabase() {
 
     const count = await Product.countDocuments();
     if (count === 0) {
-      await Product.insertMany(DEFAULT_PRODUCTS.map((p) => {
-        const copy = Object.assign({}, p);
-        delete copy._id;
-        return copy;
-      }));
+      await Product.insertMany(
+        DEFAULT_PRODUCTS.map((p) => {
+          const copy = Object.assign({}, p);
+          delete copy._id;
+          return copy;
+        })
+      );
     }
   } catch (err) {
     console.error('Seed error:', err.message);
@@ -188,7 +200,8 @@ async function seedDatabase() {
 }
 
 if (MONGO_URI) {
-  mongoose.connect(MONGO_URI)
+  mongoose
+    .connect(MONGO_URI)
     .then(async () => {
       dbConnected = true;
       console.log('MongoDB Connected Successfully to KADEE.LK Marketplace!');
@@ -204,11 +217,16 @@ if (MONGO_URI) {
 
 async function sendOwnerApprovalSMS(adminName, adminEmail, requestId) {
   const OWNER_PHONE = '94707521138';
-  const message = 'KADEE.LK SECURITY ALERT: Admin ' + adminName + ' (' + adminEmail + ') log wenna hadanawa. Log wenna dennada epada? Req: ' + requestId;
+  const message =
+    'KADEE.LK SECURITY ALERT: Admin ' +
+    adminName +
+    ' (' +
+    adminEmail +
+    ') log wenna hadanawa. Log wenna dennada epada? Req: ' +
+    requestId;
   console.log('[SMS TO ' + OWNER_PHONE + ']: ' + message);
 }
 
-// Register (Buyer & Seller)
 app.post('/api/register', async (req, res) => {
   try {
     const { name, email, password, role, shopName, phone } = req.body;
@@ -217,7 +235,8 @@ app.post('/api/register', async (req, res) => {
     }
     const cleanEmail = String(email).trim().toLowerCase();
     const assignedRole = role === 'seller' ? 'seller' : 'buyer';
-    const cleanShop = assignedRole === 'seller' ? (String(shopName || '').trim() || String(name).trim() + "'s Store") : '';
+    const cleanShop =
+      assignedRole === 'seller' ? String(shopName || '').trim() || String(name).trim() + "'s Store" : '';
     const cleanPhone = phone ? String(phone).trim() : '';
 
     if (dbConnected) {
@@ -262,7 +281,6 @@ app.post('/api/register', async (req, res) => {
   }
 });
 
-// Login
 app.post('/api/login', async (req, res) => {
   try {
     const loginInput = req.body.email ? String(req.body.email).trim() : '';
@@ -276,8 +294,8 @@ app.post('/api/login', async (req, res) => {
       });
     }
     if (!user) {
-      user = memoryStore.users.find((u) =>
-        (u.email === loginInput.toLowerCase() || u.name === loginInput) && u.password === passwordInput
+      user = memoryStore.users.find(
+        (u) => (u.email === loginInput.toLowerCase() || u.name === loginInput) && u.password === passwordInput
       );
     }
     if (!user) return res.status(400).json({ error: 'Invalid username/email or password!' });
@@ -300,7 +318,6 @@ app.post('/api/login', async (req, res) => {
   }
 });
 
-// Register Admin Face Photo
 app.post('/api/admin/register-face', async (req, res) => {
   try {
     const { email, facePhoto } = req.body;
@@ -319,7 +336,6 @@ app.post('/api/admin/register-face', async (req, res) => {
   }
 });
 
-// Request Approval from 0707521138
 app.post('/api/admin/request-approval', async (req, res) => {
   try {
     const { email, capturedFace } = req.body;
@@ -403,7 +419,6 @@ app.post('/api/admin/respond-approval', async (req, res) => {
   }
 });
 
-// Products (Always returns products even if DB is offline)
 app.get('/api/products', async (req, res) => {
   try {
     if (dbConnected) {
@@ -425,7 +440,7 @@ app.post('/api/products', async (req, res) => {
       price: Number(price),
       oldPrice: oldPrice ? Number(oldPrice) : Math.round(Number(price) * 1.15),
       category: category || 'Electronics',
-      image: image || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=500',
+      image: image || SVG_PLACEHOLDER,
       description: description || 'Authentic product on KADEE.LK',
       sellerEmail: sellerEmail || 'seller@kadee.lk',
       rating: 4.8,
@@ -444,7 +459,6 @@ app.post('/api/products', async (req, res) => {
   }
 });
 
-// Checkout + Bank/Card Details + 10% Owner Commission
 app.post('/api/checkout', async (req, res) => {
   try {
     const { buyerEmail, buyerName, shippingAddress, items, totalAmount, paymentMethod, paymentDetails } = req.body;
@@ -470,9 +484,12 @@ app.post('/api/checkout', async (req, res) => {
 
     const orderCode = 'KD-' + Math.floor(100000 + Math.random() * 900000);
     const ownerCommission = Math.round(numericTotal * 0.10);
-    const status = paymentMethod === 'Bank Transfer'
-      ? 'Pending Bank Slip Verification'
-      : (paymentMethod === 'Card Payment' ? 'Paid Online (Card)' : 'Confirmed & Processing');
+    const status =
+      paymentMethod === 'Bank Transfer'
+        ? 'Pending Bank Slip Verification'
+        : paymentMethod === 'Card Payment'
+          ? 'Paid Online (Card)'
+          : 'Confirmed & Processing';
 
     const newOrder = {
       orderCode,
@@ -499,7 +516,6 @@ app.post('/api/checkout', async (req, res) => {
   }
 });
 
-// Track Order
 app.get('/api/orders/track/:orderCode', async (req, res) => {
   try {
     const code = String(req.params.orderCode || '').trim().toUpperCase();
@@ -517,7 +533,6 @@ app.get('/api/orders/track/:orderCode', async (req, res) => {
   }
 });
 
-// Admin Stats & Owner Income
 app.get('/api/admin/stats', async (req, res) => {
   try {
     let users = memoryStore.users.slice();
@@ -565,7 +580,6 @@ app.get('/api/admin/stats', async (req, res) => {
   }
 });
 
-// Frontend UI
 app.get('/', (req, res) => {
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -643,7 +657,6 @@ app.get('/', (req, res) => {
     </div>
   </header>
 
-  <!-- Admin Dashboard -->
   <div id="adminDirectDashboard" class="hidden container mx-auto px-6 my-8 text-gray-900">
     <div class="bg-white p-6 md:p-8 rounded-3xl shadow-2xl border-2 border-amber-500">
       <div class="flex flex-wrap justify-between items-center mb-6 pb-4 border-b gap-4">
@@ -689,7 +702,6 @@ app.get('/', (req, res) => {
     </div>
   </div>
 
-  <!-- Banner Slider -->
   <section class="container mx-auto px-6 mt-6">
     <div class="relative rounded-3xl overflow-hidden border border-amber-500/40 shadow-2xl bg-[#111] h-[320px] md:h-[380px]">
       <div class="banner-slide absolute inset-0 transition-opacity duration-700 opacity-100 flex items-center justify-between px-8 md:px-14 bg-gradient-to-r from-black via-zinc-900 to-amber-950/50">
@@ -730,7 +742,6 @@ app.get('/', (req, res) => {
     </div>
   </section>
 
-  <!-- Categories -->
   <div class="container mx-auto px-6 my-8">
     <div class="bg-[#121212] p-5 rounded-3xl grid grid-cols-3 sm:grid-cols-5 md:grid-cols-10 gap-3 text-center border border-zinc-800">
       <div onclick="filterCategory('Mobiles')" class="cursor-pointer"><div class="bg-white/5 p-3.5 rounded-2xl mx-auto w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-mobile-screen gold-text"></i></div><span class="text-xs font-semibold">Mobiles</span></div>
@@ -746,7 +757,6 @@ app.get('/', (req, res) => {
     </div>
   </div>
 
-  <!-- Products -->
   <main id="mainProductSection" class="container mx-auto px-6 my-8">
     <div class="flex justify-between items-center mb-6">
       <h2 id="sectionHeading" class="text-xl font-black flex items-center gap-2"><i class="fa-solid fa-star gold-text"></i> Featured Products</h2>
@@ -934,13 +944,24 @@ app.get('/', (req, res) => {
   </div>
 
   <script>
+    const SAFE_IMG =
+      'data:image/svg+xml;utf8,' +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300">' +
+          '<rect width="400" height="300" fill="#18181b"/>' +
+          '<rect x="20" y="20" width="360" height="260" rx="18" fill="none" stroke="#f3ba2f" stroke-width="3"/>' +
+          '<text x="200" y="142" fill="#f3ba2f" font-family="Arial,sans-serif" font-size="26" font-weight="bold" text-anchor="middle">KADEE.LK</text>' +
+          '<text x="200" y="175" fill="#d4d4d8" font-family="Arial,sans-serif" font-size="14" text-anchor="middle">Authentic Sri Lankan Store</text>' +
+        '</svg>'
+      );
+
     const FALLBACK_PRODUCTS = [
-      { _id: 'prod-1', title: 'AirPods Pro (2nd Gen)', price: 49990, category: 'Mobiles', image: 'https://images.unsplash.com/photo-1600294037681-c80b4cb5b434?w=500' },
-      { _id: 'prod-2', title: 'Samsung Galaxy A56 5G', price: 89990, category: 'Mobiles', image: 'https://images.unsplash.com/photo-1610945265064-0e34e5519bbf?w=500' },
-      { _id: 'prod-3', title: 'Nike Air Force 1 Low', price: 34990, category: 'Fashion', image: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=500' },
-      { _id: 'prod-4', title: 'Anti-Theft Laptop Backpack', price: 7990, category: 'Home & Living', image: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?w=500' },
-      { _id: 'prod-5', title: 'AMOLED Smart Watch Ultra', price: 19990, category: 'Electronics', image: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=500' },
-      { _id: 'prod-6', title: 'Sony Bass Wireless Headphones', price: 12990, category: 'Electronics', image: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=500' }
+      { _id: 'prod-1', title: 'AirPods Pro (2nd Gen)', price: 49990, category: 'Mobiles', image: SAFE_IMG },
+      { _id: 'prod-2', title: 'Samsung Galaxy A56 5G', price: 89990, category: 'Mobiles', image: SAFE_IMG },
+      { _id: 'prod-3', title: 'Nike Air Force 1 Low', price: 34990, category: 'Fashion', image: SAFE_IMG },
+      { _id: 'prod-4', title: 'Anti-Theft Laptop Backpack', price: 7990, category: 'Home & Living', image: SAFE_IMG },
+      { _id: 'prod-5', title: 'AMOLED Smart Watch Ultra', price: 19990, category: 'Electronics', image: SAFE_IMG },
+      { _id: 'prod-6', title: 'Sony Bass Wireless Headphones', price: 12990, category: 'Electronics', image: SAFE_IMG }
     ];
 
     let allProducts = FALLBACK_PRODUCTS.slice();
@@ -1147,7 +1168,7 @@ app.get('/', (req, res) => {
         if (res.ok) {
           const list = await res.json();
           if (Array.isArray(list) && list.length > 0) {
-            allProducts = list;
+            allProducts = list.map((item) => Object.assign({}, item, { image: item.image || SAFE_IMG }));
             renderProducts(allProducts);
           }
         }
@@ -1163,7 +1184,7 @@ app.get('/', (req, res) => {
         const wished = wishlist.some((w) => w._id === p._id);
         return '<div class="bg-[#121212] border border-zinc-800 rounded-2xl p-3 flex flex-col justify-between relative">' +
           '<button onclick="toggleWishlist(\'' + p._id + '\')" class="absolute top-2 right-2 bg-black/70 p-1.5 rounded-full"><i class="fa-solid fa-heart ' + (wished ? 'text-red-500' : 'text-zinc-400') + ' text-xs"></i></button>' +
-          '<div><img src="' + (p.image || '') + '" class="w-full h-36 object-cover rounded-xl mb-2 bg-zinc-900" />' +
+          '<div><img src="' + (p.image || SAFE_IMG) + '" onerror="this.src=SAFE_IMG" class="w-full h-36 object-cover rounded-xl mb-2 bg-zinc-900" />' +
           '<span class="text-[10px] uppercase font-bold gold-text">' + (p.category || '') + '</span>' +
           '<h3 class="font-bold text-sm truncate">' + p.title + '</h3></div>' +
           '<div class="mt-2 pt-2 border-t border-zinc-800 flex items-center justify-between">' +
@@ -1186,7 +1207,7 @@ app.get('/', (req, res) => {
       if (!p) return;
       const ex = cart.find((i) => i._id === id);
       if (ex) ex.qty += 1;
-      else cart.push({ _id: p._id, title: p.title, price: p.price, image: p.image, qty: 1 });
+      else cart.push({ _id: p._id, title: p.title, price: p.price, image: p.image || SAFE_IMG, qty: 1 });
       localStorage.setItem('kadee_cart', JSON.stringify(cart));
       updateCartUI();
     }
@@ -1385,7 +1406,7 @@ app.get('/', (req, res) => {
 
       document.getElementById('adminFaceProfilesGrid').innerHTML = (stats.admins || []).map((a) =>
         '<div class="bg-white p-4 rounded-2xl border flex items-center gap-4">' +
-        '<img src="' + (a.facePhoto || 'https://via.placeholder.com/80?text=Face') + '" class="w-16 h-16 rounded-full object-cover border-2 border-amber-500" />' +
+        '<img src="' + (a.facePhoto || SAFE_IMG) + '" class="w-16 h-16 rounded-full object-cover border-2 border-amber-500" />' +
         '<div><p class="font-black text-sm">' + a.name + '</p><p class="text-xs text-gray-500">' + a.email + '</p>' +
         '<label class="inline-block mt-2 bg-amber-100 text-amber-900 px-3 py-1 rounded-lg text-xs font-bold cursor-pointer">Upload Face Photo<input type="file" accept="image/*" class="hidden" onchange="uploadAdminFacePhoto(\'' + a.email + '\', this)" /></label></div></div>'
       ).join('');
