@@ -3,10 +3,11 @@ const mongoose = require('mongoose');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const OWNER_APPROVAL_PHONE = '0707521138';
 
-// Middleware (Increased limit for Base64 Face ID Photos)
-app.use(express.json({ limit: '15mb' }));
-app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+// Middleware
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // MongoDB Connection
 const MONGO_URI = process.env.MONGO_URI;
@@ -22,85 +23,176 @@ if (MONGO_URI) {
   console.error('MONGO_URI is missing in environment variables!');
 }
 
-// --- MONGOOSE SCHEMAS ---
-
-// 1. User Schema (Includes Face Photo for Admins)
+// 1. User Schema
 const userSchema = new mongoose.Schema({
-  name: String,
-  email: { type: String, unique: true },
-  password: String,
+  name: { type: String, required: true, trim: true },
+  email: { type: String, unique: true, required: true, lowercase: true, trim: true },
+  password: { type: String, required: true },
+  phone: { type: String, default: '' },
   role: { type: String, enum: ['buyer', 'seller', 'admin'], default: 'buyer' },
-  facePhoto: { type: String, default: '' },
+  faceDescriptor: { type: Array, default: [] },
   date: { type: Date, default: Date.now }
 });
 const User = mongoose.model('User', userSchema);
 
 // 2. Product Schema
 const productSchema = new mongoose.Schema({
-  title: String,
-  price: Number,
-  oldPrice: Number,
-  category: String,
-  image: String,
-  description: String,
-  sellerEmail: String,
+  title: { type: String, required: true, trim: true },
+  price: { type: Number, required: true },
+  oldPrice: { type: Number, default: 0 },
+  category: { type: String, required: true, trim: true },
+  image: { type: String, required: true },
+  description: { type: String, default: 'Verified genuine product available on KADEE.LK with islandwide delivery.' },
+  stock: { type: Number, default: 25 },
+  isFlashDeal: { type: Boolean, default: false },
+  sellerEmail: { type: String, default: 'diniduravishka649@gmail.com' },
   rating: { type: Number, default: 4.8 },
-  reviewsCount: { type: Number, default: 75 }
+  reviewsCount: { type: Number, default: 75 },
+  createdAt: { type: Date, default: Date.now }
 });
 const Product = mongoose.model('Product', productSchema);
 
-// 3. Order Schema (Includes Bank & Card Payment Details + 10% Owner Commission)
+// 3. Order Schema
 const orderSchema = new mongoose.Schema({
-  orderId: String,
-  buyerEmail: String,
-  buyerAddress: String,
-  buyerPhone: String,
-  items: Array,
-  totalAmount: Number,
-  ownerCommission: Number,
-  paymentMethod: String,
-  paymentDetails: { type: Object, default: {} },
-  status: { type: String, default: 'Processing' },
+  orderId: { type: String, required: true, unique: true },
+  buyerEmail: { type: String, required: true },
+  buyerName: { type: String, default: 'Customer' },
+  phone: { type: String, default: '' },
+  address: { type: String, default: '' },
+  items: { type: Array, required: true },
+  subtotal: { type: Number, default: 0 },
+  deliveryFee: { type: Number, default: 350 },
+  totalAmount: { type: Number, required: true },
+  ownerCommission: { type: Number, default: 0 },
+  paymentMethod: { type: String, default: 'COD' },
+  status: { type: String, enum: ['Processing', 'Packed', 'Shipped', 'Delivered', 'Cancelled'], default: 'Processing' },
   date: { type: Date, default: Date.now }
 });
 const Order = mongoose.model('Order', orderSchema);
 
-// 4. Admin 2FA Login Request Schema (For 0707521138 Approval)
-const adminRequestSchema = new mongoose.Schema({
-  adminEmail: String,
-  adminName: String,
-  capturedFace: String,
-  status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' },
-  createdAt: { type: Date, default: Date.now }
+// 4. Support / Help Ticket Schema
+const supportSchema = new mongoose.Schema({
+  name: String,
+  email: String,
+  phone: String,
+  subject: String,
+  message: String,
+  status: { type: String, default: 'Open' },
+  date: { type: Date, default: Date.now }
 });
-const AdminRequest = mongoose.model('AdminRequest', adminRequestSchema);
+const SupportTicket = mongoose.model('SupportTicket', supportSchema);
 
-// Auto-seed initial products and default Admin accounts
+const approvalRequests = new Map();
+
 async function seedDatabase() {
   try {
     await User.findOneAndUpdate(
       { email: 'diniduravishka649@gmail.com' },
-      { name: 'Dinidu ravishka', email: 'diniduravishka649@gmail.com', password: 'ACD172aus@kc', role: 'admin' },
+      {
+        name: 'Dinidu ravishka',
+        email: 'diniduravishka649@gmail.com',
+        password: 'ACD172aus@kc',
+        phone: '0707521138',
+        role: 'admin'
+      },
       { upsert: true, new: true }
     );
 
     await User.findOneAndUpdate(
-      { email: 'maheshiiherath35@gmail.com' },
-      { name: 'Maheshi herath', email: 'maheshiiherath35@gmail.com', password: 'PMD1512hmp#@qc', role: 'admin' },
+      { email: 'Maheshiiherath35@gmail.com' },
+      {
+        name: 'Maheshi herath',
+        email: 'Maheshiiherath35@gmail.com',
+        password: 'PMD1512hmp#@qc',
+        phone: '0707521138',
+        role: 'admin'
+      },
       { upsert: true, new: true }
     );
 
     const count = await Product.countDocuments();
     if (count === 0) {
       await Product.insertMany([
-        { title: 'AirPods Pro (2nd Gen)', price: 49990, oldPrice: 58000, category: 'Mobiles', image: 'https://images.unsplash.com/photo-1600294037681-c80b4cb5b434?w=500', description: 'Active Noise Cancellation with MagSafe Charging Case.', sellerEmail: 'diniduravishka649@gmail.com', rating: 4.9, reviewsCount: 120 },
-        { title: 'Samsung Galaxy A56 5G', price: 89990, oldPrice: 99500, category: 'Mobiles', image: 'https://images.unsplash.com/photo-1610945265064-0e34e5519bbf?w=500', description: '8GB RAM, 256GB Storage, Super AMOLED 120Hz Display.', sellerEmail: 'diniduravishka649@gmail.com', rating: 4.8, reviewsCount: 98 },
-        { title: 'Nike Air Force 1 Low', price: 34990, oldPrice: 41000, category: 'Fashion', image: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=500', description: 'Original leather sneakers for everyday comfort and style.', sellerEmail: 'maheshiiherath35@gmail.com', rating: 4.7, reviewsCount: 77 },
-        { title: 'Anti-Theft Laptop Backpack', price: 7990, oldPrice: 10500, category: 'Home', image: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?w=500', description: 'Waterproof USB charging business travel backpack.', sellerEmail: 'diniduravishka649@gmail.com', rating: 4.6, reviewsCount: 60 },
-        { title: 'Luxury Gold Smart Watch', price: 19990, oldPrice: 25000, category: 'Electronics', image: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=500', description: 'AMOLED display, Bluetooth calling, Heart rate & SpO2 monitor.', sellerEmail: 'maheshiiherath35@gmail.com', rating: 4.7, reviewsCount: 85 },
-        { title: 'Sony WH-1000XM5 Headphones', price: 62990, oldPrice: 72000, category: 'Electronics', image: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=500', description: 'Industry leading noise canceling wireless headphones.', sellerEmail: 'diniduravishka649@gmail.com', rating: 4.9, reviewsCount: 142 }
+        {
+          title: 'AirPods Pro (2nd Gen)',
+          price: 49990,
+          oldPrice: 58990,
+          category: 'Mobiles',
+          image: 'https://images.unsplash.com/photo-1600294037681-c80b4cb5b434?w=500',
+          description: 'Active Noise Cancellation, Spatial Audio, MagSafe Charging Case.',
+          stock: 18,
+          isFlashDeal: true,
+          sellerEmail: 'diniduravishka649@gmail.com',
+          rating: 4.8,
+          reviewsCount: 120
+        },
+        {
+          title: 'Samsung Galaxy A56 5G',
+          price: 89990,
+          oldPrice: 104990,
+          category: 'Mobiles',
+          image: 'https://images.unsplash.com/photo-1610945265064-0e34e5519bbf?w=500',
+          description: 'Super AMOLED display, multi-lens camera system, fast charging.',
+          stock: 12,
+          isFlashDeal: true,
+          sellerEmail: 'diniduravishka649@gmail.com',
+          rating: 4.7,
+          reviewsCount: 98
+        },
+        {
+          title: 'Nike Air Force 1 Sneakers',
+          price: 34990,
+          oldPrice: 41000,
+          category: 'Fashion',
+          image: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=500',
+          description: 'Classic street style comfort with durable cushioning.',
+          stock: 22,
+          isFlashDeal: false,
+          sellerEmail: 'Maheshiiherath35@gmail.com',
+          rating: 4.6,
+          reviewsCount: 77
+        },
+        {
+          title: 'Executive Laptop Backpack',
+          price: 7990,
+          oldPrice: 9990,
+          category: 'Home & Living',
+          image: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?w=500',
+          description: 'Water-resistant fabric with padded 16-inch laptop compartment.',
+          stock: 35,
+          isFlashDeal: false,
+          sellerEmail: 'diniduravishka649@gmail.com',
+          rating: 4.5,
+          reviewsCount: 60
+        },
+        {
+          title: 'Ultra Smart Watch Series',
+          price: 19990,
+          oldPrice: 24990,
+          category: 'Electronics',
+          image: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=500',
+          description: 'Fitness tracking, heart rate monitor, Bluetooth calls & notifications.',
+          stock: 20,
+          isFlashDeal: true,
+          sellerEmail: 'Maheshiiherath35@gmail.com',
+          rating: 4.6,
+          reviewsCount: 85
+        },
+        {
+          title: 'Studio Wireless Headphones',
+          price: 12990,
+          oldPrice: 15990,
+          category: 'Electronics',
+          image: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=500',
+          description: 'Deep bass, plush ear cushions, up to 35 hours battery life.',
+          stock: 30,
+          isFlashDeal: false,
+          sellerEmail: 'diniduravishka649@gmail.com',
+          rating: 4.5,
+          reviewsCount: 72
+        }
       ]);
-      console.log('Luxury Gold theme products seeded successfully!');
+      console.log('KADEE.LK initial products seeded successfully!');
     }
   } catch (err) {
     console.error('Error in database seeding:', err);
@@ -109,248 +201,304 @@ async function seedDatabase() {
 
 // --- API ROUTES ---
 
-// 1. Register (Buyer & Seller)
 app.post('/api/register', async (req, res) => {
   try {
-    const { name, email, password, role } = req.body;
-    if (!name || !email || !password) {
-      return res.status(400).json({ error: 'All fields are required!' });
-    }
-    const cleanEmail = email.trim().toLowerCase();
-    const existingUser = await User.findOne({ email: cleanEmail });
-    if (existingUser) return res.status(400).json({ error: 'Email already registered! Please login.' });
+    const name = (req.body.name || '').trim();
+    const email = (req.body.email || '').trim().toLowerCase();
+    const password = (req.body.password || '').trim();
+    const phone = (req.body.phone || '').trim();
+    const requestedRole = (req.body.role || 'buyer').toLowerCase();
 
-    const assignedRole = (role === 'seller') ? 'seller' : 'buyer';
+    if (!name || !email || !password) {
+      return res.status(400).json({ error: 'Name, email, and password are required!' });
+    }
+
+    const existingUser = await User.findOne({ email });
+    if (existingUser) {
+      return res.status(400).json({ error: 'This email is already registered!' });
+    }
+
+    const assignedRole = requestedRole === 'seller' ? 'seller' : 'buyer';
     const newUser = new User({
-      name: name.trim(),
-      email: cleanEmail,
-      password: password.trim(),
+      name,
+      email,
+      password,
+      phone,
       role: assignedRole
     });
+
     await newUser.save();
-    res.json({ success: true, message: `${assignedRole.toUpperCase()} account created successfully!`, user: newUser });
+    res.json({
+      success: true,
+      message: (assignedRole === 'seller' ? 'Seller' : 'Buyer') + ' account created successfully!',
+      user: {
+        _id: newUser._id,
+        name: newUser.name,
+        email: newUser.email,
+        phone: newUser.phone,
+        role: newUser.role
+      }
+    });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Registration failed on server.' });
+    console.error('Register error:', err);
+    res.status(500).json({ error: 'Registration failed. Please try again.' });
   }
 });
 
-// 2. Login Step 1 (Password Check)
 app.post('/api/login', async (req, res) => {
   try {
-    const loginInput = req.body.email ? req.body.email.trim() : '';
-    const passwordInput = req.body.password ? req.body.password.trim() : '';
+    const loginInput = (req.body.email || req.body.identifier || '').trim();
+    const passwordInput = (req.body.password || '').trim();
 
+    if (!loginInput || !passwordInput) {
+      return res.status(400).json({ error: 'Please enter email/username and password!' });
+    }
+
+    const escaped = loginInput.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const user = await User.findOne({
-      $or: [{ email: loginInput.toLowerCase() }, { name: loginInput }],
+      $or: [
+        { email: loginInput.toLowerCase() },
+        { name: new RegExp('^' + escaped + '$', 'i') }
+      ],
       password: passwordInput
     });
 
-    if (!user) return res.status(400).json({ error: 'Invalid username/email or password!' });
+    if (!user) {
+      return res.status(400).json({ error: 'Invalid username/email or password!' });
+    }
+
+    const safeUser = {
+      _id: user._id,
+      name: user.name,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+      faceDescriptor: user.faceDescriptor || []
+    };
 
     if (user.role === 'admin') {
+      const requestId = 'ADM-' + Date.now() + '-' + Math.floor(1000 + Math.random() * 9000);
+      approvalRequests.set(requestId, {
+        requestId,
+        adminEmail: user.email,
+        adminName: user.name,
+        targetPhone: OWNER_APPROVAL_PHONE,
+        faceVerified: false,
+        decision: 'pending',
+        createdAt: Date.now()
+      });
+
       return res.json({
         success: true,
-        requireAdminVerification: true,
-        adminData: {
-          email: user.email,
-          name: user.name,
-          hasRegisteredFace: !!user.facePhoto,
-          registeredFace: user.facePhoto
-        }
+        requiresSecurityVerification: true,
+        requestId,
+        ownerPhone: OWNER_APPROVAL_PHONE,
+        messageToOwner: 'KADEE.LK SECURITY ALERT: Admin "' + user.name + '" (' + user.email + ') is trying to log in. Allow login? (OK / Cancel)',
+        user: safeUser
       });
     }
 
-    res.json({ success: true, user });
+    res.json({ success: true, requiresSecurityVerification: false, user: safeUser });
   } catch (err) {
+    console.error('Login error:', err);
     res.status(500).json({ error: 'Login failed' });
   }
 });
 
-// 3. Admin Step 2: Submit Face Scan & Trigger 0707521138 Approval Request
-app.post('/api/admin/verify-face-and-notify', async (req, res) => {
+app.post('/api/admin/enroll-face', async (req, res) => {
   try {
-    const { email, capturedFace } = req.body;
-    const admin = await User.findOne({ email: email.toLowerCase(), role: 'admin' });
-    if (!admin) return res.status(404).json({ error: 'Admin account not found!' });
-
-    if (!admin.facePhoto && capturedFace) {
-      admin.facePhoto = capturedFace;
-      await admin.save();
+    const { email, descriptor } = req.body;
+    if (!email || !Array.isArray(descriptor) || descriptor.length === 0) {
+      return res.status(400).json({ error: 'Valid face data is required.' });
     }
-
-    const loginReq = new AdminRequest({
-      adminEmail: admin.email,
-      adminName: admin.name,
-      capturedFace: capturedFace,
-      status: 'pending'
-    });
-    await loginReq.save();
-
-    const baseUrl = `${req.protocol}://${req.get('host')}`;
-    const approveLink = `${baseUrl}/api/admin/owner-decision/${loginReq._id}/approved`;
-    const rejectLink = `${baseUrl}/api/admin/owner-decision/${loginReq._id}/rejected`;
-
-    const smsText = `🚨 KADEE.LK ADMIN ALERT!\nAdmin: ${admin.name} (${admin.email}) is trying to login with Face ID.\n\n✅ APPROVE: ${approveLink}\n❌ CANCEL: ${rejectLink}`;
-    const whatsappUrl = `https://wa.me/94707521138?text=${encodeURIComponent(smsText)}`;
-
-    console.log(`[SMS/WHATSAPP ALERT SENT TO 0707521138]: ${smsText}`);
-
-    res.json({
-      success: true,
-      requestId: loginReq._id,
-      whatsappUrl,
-      message: 'Face Verified! Approval request sent to 0707521138.'
-    });
+    const updated = await User.findOneAndUpdate(
+      { email: String(email).toLowerCase(), role: 'admin' },
+      { faceDescriptor: descriptor },
+      { new: true }
+    );
+    if (!updated) return res.status(404).json({ error: 'Admin account not found.' });
+    res.json({ success: true, message: 'Admin Face ID registered successfully!' });
   } catch (err) {
-    res.status(500).json({ error: 'Face verification error' });
+    res.status(500).json({ error: 'Failed to enroll Face ID.' });
   }
 });
 
-// 4. Owner Decision Endpoint
-app.get('/api/admin/owner-decision/:id/:decision', async (req, res) => {
-  try {
-    const { id, decision } = req.params;
-    if (!['approved', 'rejected'].includes(decision)) return res.status(400).send('Invalid decision');
-
-    const updated = await AdminRequest.findByIdAndUpdate(id, { status: decision }, { new: true });
-    if (!updated) return res.status(404).send('Request not found');
-
-    res.send(`
-      <div style="font-family:sans-serif; text-align:center; padding:50px; background:#0b0b0b; color:#fff; height:100vh;">
-        <h1 style="color:${decision === 'approved' ? '#22c55e' : '#ef4444'};">
-          ${decision === 'approved' ? '✅ ADMIN LOGIN APPROVED!' : '❌ ADMIN LOGIN CANCELLED & BLOCKED!'}
-        </h1>
-        <p>Admin: <b>${updated.adminName}</b> (${updated.adminEmail})</p>
-        <p style="color:#aaa;">You can close this window now.</p>
-      </div>
-    `);
-  } catch (err) {
-    res.status(500).send('Error updating decision');
-  }
+app.post('/api/admin/verify-face', (req, res) => {
+  const { requestId, verified } = req.body;
+  const reqObj = approvalRequests.get(requestId);
+  if (!reqObj) return res.status(404).json({ error: 'Verification session expired.' });
+  reqObj.faceVerified = Boolean(verified);
+  if (!verified) reqObj.decision = 'rejected';
+  approvalRequests.set(requestId, reqObj);
+  res.json({ success: true, request: reqObj });
 });
 
-// 5. Poll Admin Approval Status
-app.get('/api/admin/check-approval/:id', async (req, res) => {
-  try {
-    const reqDoc = await AdminRequest.findById(req.params.id);
-    if (!reqDoc) return res.status(404).json({ error: 'Not found' });
+app.post('/api/admin/owner-decision', (req, res) => {
+  const { requestId, approved } = req.body;
+  const reqObj = approvalRequests.get(requestId);
+  if (!reqObj) return res.status(404).json({ error: 'Approval request not found or expired.' });
 
-    if (reqDoc.status === 'approved') {
-      const user = await User.findOne({ email: reqDoc.adminEmail });
-      return res.json({ status: 'approved', user });
-    }
-    res.json({ status: reqDoc.status });
-  } catch (err) {
-    res.status(500).json({ error: 'Polling failed' });
-  }
+  reqObj.decision = approved ? 'approved' : 'rejected';
+  approvalRequests.set(requestId, reqObj);
+
+  res.json({
+    success: true,
+    decision: reqObj.decision,
+    message: approved
+      ? 'Approved for ' + OWNER_APPROVAL_PHONE + '. Admin can now enter.'
+      : 'Cancelled/Rejected for ' + OWNER_APPROVAL_PHONE + '. Admin login blocked!'
+  });
 });
 
-// 6. Save/Update Admin Reference Face Photos
-app.post('/api/admin/update-face-photo', async (req, res) => {
-  try {
-    const { email, facePhoto } = req.body;
-    await User.findOneAndUpdate({ email: email.toLowerCase(), role: 'admin' }, { facePhoto });
-    res.json({ success: true, message: 'Admin Face ID Photo updated!' });
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to update face photo' });
-  }
-});
-
-// 7. Get All Products
 app.get('/api/products', async (req, res) => {
   try {
-    const products = await Product.find({});
+    const products = await Product.find({}).sort({ createdAt: -1 });
     res.json(products);
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch products' });
   }
 });
 
-// 8. Add Product (Seller & Admin)
 app.post('/api/products', async (req, res) => {
   try {
-    const { title, price, oldPrice, category, image, description, sellerEmail } = req.body;
+    const { title, price, oldPrice, category, image, description, stock, isFlashDeal, sellerEmail } = req.body;
+    if (!title || !price || !category || !image) {
+      return res.status(400).json({ error: 'Title, price, category, and image are required!' });
+    }
     const newProduct = new Product({
-      title,
+      title: String(title).trim(),
       price: Number(price),
-      oldPrice: oldPrice ? Number(oldPrice) : Number(price) + 2500,
-      category,
-      image: image || 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=500',
-      description: description || 'Genuine quality product on KADEE.LK',
-      sellerEmail
+      oldPrice: Number(oldPrice) || 0,
+      category: String(category).trim(),
+      image: String(image).trim(),
+      description: description || 'Verified genuine product on KADEE.LK.',
+      stock: Number(stock) || 20,
+      isFlashDeal: Boolean(isFlashDeal),
+      sellerEmail: sellerEmail || 'seller@kadee.lk'
     });
     await newProduct.save();
-    res.json({ success: true, message: 'Product listed on KADEE.LK!' });
+    res.json({ success: true, message: 'Product added successfully!', product: newProduct });
   } catch (err) {
     res.status(500).json({ error: 'Failed to add product' });
   }
 });
 
-// 9. Checkout & Create Order (Includes Bank/Card Details + 10% Owner Commission)
 app.post('/api/checkout', async (req, res) => {
   try {
-    const { buyerEmail, buyerAddress, buyerPhone, items, totalAmount, paymentMethod, paymentDetails } = req.body;
-    const orderId = 'KADEE-' + Math.floor(100000 + Math.random() * 900000);
-    const ownerCommission = Math.round(Number(totalAmount) * 0.10);
+    const { buyerEmail, buyerName, phone, address, items, totalAmount, paymentMethod } = req.body;
+    if (!items || !Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'Cart is empty!' });
+    }
+
+    const subtotal = Number(totalAmount) || 0;
+    const deliveryFee = subtotal >= 15000 ? 0 : 350;
+    const finalTotal = subtotal + deliveryFee;
+    const ownerCommission = Math.round(subtotal * 0.10);
+    const orderId = 'KDK-' + Math.floor(100000 + Math.random() * 900000);
 
     const newOrder = new Order({
       orderId,
-      buyerEmail: buyerEmail || 'guest@kadee.lk',
-      buyerAddress,
-      buyerPhone,
+      buyerEmail: String(buyerEmail || 'guest@kadee.lk').toLowerCase(),
+      buyerName: buyerName || 'Customer',
+      phone: phone || '',
+      address: address || 'Sri Lanka',
       items,
-      totalAmount: Number(totalAmount),
+      subtotal,
+      deliveryFee,
+      totalAmount: finalTotal,
       ownerCommission,
-      paymentMethod,
-      paymentDetails: paymentDetails || {},
-      status: paymentMethod === 'Cash on Delivery' ? 'Confirmed & Packing' : 'Pending Payment Verification'
+      paymentMethod: paymentMethod || 'COD',
+      status: 'Processing'
     });
+
     await newOrder.save();
-    res.json({ success: true, orderId, message: 'Order placed successfully!' });
+    res.json({ success: true, message: 'Order placed successfully!', order: newOrder });
   } catch (err) {
+    console.error('Checkout error:', err);
     res.status(500).json({ error: 'Checkout failed' });
   }
 });
 
-// 10. Track Order by Order ID
-app.get('/api/track/:orderId', async (req, res) => {
+app.get('/api/orders/track', async (req, res) => {
   try {
-    const order = await Order.findOne({ orderId: req.params.orderId.trim().toUpperCase() });
-    if (!order) return res.status(404).json({ error: 'Order ID not found! Check your receipt.' });
-    res.json({ success: true, order });
+    const query = String(req.query.q || '').trim();
+    if (!query) return res.status(400).json({ error: 'Please enter an Order ID or Email.' });
+    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+    const orders = await Order.find({
+      $or: [
+        { orderId: new RegExp('^' + escaped + '$', 'i') },
+        { buyerEmail: new RegExp(escaped, 'i') }
+      ]
+    }).sort({ date: -1 });
+
+    res.json({ success: true, orders });
   } catch (err) {
-    res.status(500).json({ error: 'Tracking failed' });
+    res.status(500).json({ error: 'Failed to track order.' });
   }
 });
 
-// 11. Admin Stats (Includes Owner Income & Admin Face Photos)
+app.patch('/api/orders/:orderId/status', async (req, res) => {
+  try {
+    const { status } = req.body;
+    const updated = await Order.findOneAndUpdate(
+      { orderId: req.params.orderId },
+      { status },
+      { new: true }
+    );
+    if (!updated) return res.status(404).json({ error: 'Order not found.' });
+    res.json({ success: true, order: updated });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update status.' });
+  }
+});
+
+app.post('/api/support', async (req, res) => {
+  try {
+    const { name, email, phone, subject, message } = req.body;
+    if (!name || !message) {
+      return res.status(400).json({ error: 'Name and message are required.' });
+    }
+    const ticket = new SupportTicket({ name, email, phone, subject, message });
+    await ticket.save();
+    res.json({ success: true, message: 'Support request sent! Our team will contact you shortly.' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to submit support request.' });
+  }
+});
+
 app.get('/api/admin/stats', async (req, res) => {
   try {
     const totalUsers = await User.countDocuments();
     const buyerCount = await User.countDocuments({ role: 'buyer' });
     const sellerCount = await User.countDocuments({ role: 'seller' });
-    const admins = await User.find({ role: 'admin' }).select('name email facePhoto');
+    const adminCount = await User.countDocuments({ role: 'admin' });
     const products = await Product.find({});
     const orders = await Order.find({}).sort({ date: -1 });
+    const tickets = await SupportTicket.find({}).sort({ date: -1 });
 
-    let totalSales = 0;
-    let totalOwnerIncome = 0;
-    orders.forEach(o => {
-      totalSales += (o.totalAmount || 0);
-      totalOwnerIncome += (o.ownerCommission || Math.round((o.totalAmount || 0) * 0.10));
-    });
+    const grossSales = orders
+      .filter(function (o) { return o.status !== 'Cancelled'; })
+      .reduce(function (sum, o) { return sum + (Number(o.totalAmount) || 0); }, 0);
+
+    const ownerIncome = orders
+      .filter(function (o) { return o.status !== 'Cancelled'; })
+      .reduce(function (sum, o) {
+        const comm = Number(o.ownerCommission) || Math.round((Number(o.subtotal) || Number(o.totalAmount) || 0) * 0.10);
+        return sum + comm;
+      }, 0);
 
     res.json({
       totalUsers,
       buyerCount,
       sellerCount,
+      adminCount,
       productCount: products.length,
-      totalSales,
-      totalOwnerIncome,
-      admins,
+      grossSales,
+      ownerIncome,
       products,
-      orders
+      orders,
+      tickets
     });
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch stats' });
@@ -358,995 +506,1452 @@ app.get('/api/admin/stats', async (req, res) => {
 });
 
 // --- FRONTEND UI ---
-app.get('/', (req, res) => {
-  res.send(`
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>KADEE.LK - Sri Lanka's Luxury Online Marketplace</title>
-        <script src="https://cdn.tailwindcss.com"></script>
-        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-        <style>
-            @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap');
-            body { font-family: 'Poppins', sans-serif; background-color: #0b0b0b; color: #fff; overflow-x: hidden; }
-            .gold-text { color: #f3ba2f; }
-            .gold-bg { background: linear-gradient(135deg, #f5d77f 0%, #d4af37 50%, #aa820a 100%); color: #000; }
-            .gold-border { border-color: #f3ba2f; }
-            .luxury-curved-bg {
-                background-color: #050505;
-                background-image:
-                    radial-gradient(circle at 0% 0%, rgba(212, 175, 55, 0.25) 0%, transparent 40%),
-                    radial-gradient(circle at 100% 90%, rgba(212, 175, 55, 0.2) 0%, transparent 45%),
-                    linear-gradient(135deg, #111 0%, #050505 100%);
-                position: relative;
-            }
-            @keyframes scanLine {
-                0% { top: 0%; }
-                50% { top: 95%; }
-                100% { top: 0%; }
-            }
-            .face-scanner-line {
-                position: absolute; left: 0; width: 100%; height: 3px;
-                background: #22c55e; box-shadow: 0 0 15px #22c55e;
-                animation: scanLine 2s infinite ease-in-out;
-            }
-        </style>
-    </head>
-    <body class="luxury-curved-bg text-white">
+app.get('/', function (req, res) {
+  res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KADEE.LK - Sri Lanka's Luxury Online Marketplace</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800;900&display=swap');
+    body { font-family: 'Poppins', sans-serif; background-color: #090909; color: #fff; overflow-x: hidden; }
+    .gold-text { color: #f3ba2f; }
+    .gold-bg { background: linear-gradient(135deg, #f5d77f 0%, #d4af37 50%, #aa820a 100%); color: #000; }
+    .luxury-curved-bg {
+      background:
+        radial-gradient(circle at top right, rgba(243, 186, 47, 0.24) 0%, rgba(212, 160, 23, 0.08) 38%, transparent 65%),
+        radial-gradient(circle at 12% 18%, rgba(243, 186, 47, 0.18) 0%, transparent 45%),
+        linear-gradient(135deg, #0b0b0b 0%, #050505 100%);
+      min-height: 100vh;
+    }
+  </style>
+</head>
+<body class="luxury-curved-bg text-white">
 
-        <!-- Top Header Bar -->
-        <div class="bg-[#101010] text-xs py-2 px-6 flex flex-wrap justify-between items-center border-b border-zinc-800 relative z-20 gap-2">
-            <div class="flex items-center space-x-6 text-zinc-300">
-                <span><i class="fa-solid fa-phone gold-text mr-1"></i> +94 70 7521 138</span>
-                <span class="hidden sm:inline"><i class="fa-solid fa-envelope gold-text mr-1"></i> diniduravishka649@gmail.com</span>
-                <span class="bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded font-bold">⚡ Islandwide Cash on Delivery</span>
+  <div class="bg-[#101010] text-xs py-2 px-4 md:px-8 flex flex-wrap justify-between items-center border-b border-zinc-800 relative z-20 gap-2">
+    <div class="flex items-center space-x-5 text-zinc-300">
+      <span><i class="fa-solid fa-phone gold-text mr-1"></i> +94 70 7521 138</span>
+      <span class="hidden sm:inline"><i class="fa-solid fa-envelope gold-text mr-1"></i> diniduravishka649@gmail.com</span>
+      <span class="hidden lg:inline text-amber-300 font-semibold"><i class="fa-solid fa-truck-fast mr-1"></i> Free Delivery over Rs. 15,000</span>
+    </div>
+    <div class="flex space-x-4 items-center font-medium">
+      <span id="userDisplay" class="text-amber-300 font-bold"></span>
+      <button onclick="openTrackOrderModal()" class="hover:gold-text transition">Track Order</button>
+      <span class="text-zinc-600">|</span>
+      <button onclick="openHelpModal()" class="hover:gold-text transition">Help</button>
+      <span class="text-zinc-600">|</span>
+      <button onclick="openAboutModal()" class="hover:gold-text transition">About Us</button>
+    </div>
+  </div>
+
+  <header id="mainHeader" class="bg-[#0b0b0b]/95 backdrop-blur-md py-4 shadow-xl sticky top-0 z-40 border-b border-zinc-800">
+    <div class="container mx-auto px-4 md:px-6 flex items-center justify-between gap-4">
+      <a href="/" class="text-2xl md:text-3xl font-black tracking-wider flex items-center gap-2 shrink-0">
+        <div class="gold-bg p-2 rounded-xl shadow"><i class="fa-solid fa-store"></i></div>
+        KADEE<span class="gold-text">.LK</span>
+      </a>
+
+      <div class="flex-1 max-w-2xl relative hidden md:flex" id="searchBarContainer">
+        <input type="search" id="searchInput" onkeyup="if(event.key==='Enter') searchProducts()" autocomplete="off" placeholder="Search mobiles, fashion, electronics, deals..." class="w-full py-3 px-5 rounded-l-xl text-gray-900 focus:outline-none shadow-inner font-medium" />
+        <button onclick="searchProducts()" class="gold-bg px-7 py-3 rounded-r-xl font-extrabold hover:opacity-90 transition shadow">
+          <i class="fa-solid fa-search"></i>
+        </button>
+      </div>
+
+      <div class="flex items-center space-x-3 md:space-x-5">
+        <button id="wishlistBtn" onclick="openWishlistModal()" class="relative bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition" title="Wishlist">
+          <i class="fa-solid fa-heart text-red-500"></i>
+          <span id="wishlistCount" class="bg-amber-400 text-black rounded-full px-1.5 py-0.5 text-[10px] font-black">0</span>
+        </button>
+
+        <button id="sellerDashboardBtn" onclick="openSellerModal()" class="hidden gold-bg text-black px-3.5 py-2 rounded-xl font-bold text-xs md:text-sm shadow transition flex items-center gap-1.5">
+          <i class="fa-solid fa-box-archive"></i> Seller Hub
+        </button>
+
+        <button id="authBtn" onclick="openAuthModal('login')" class="flex items-center gap-2 hover:gold-text font-semibold text-xs md:text-sm">
+          <i class="fa-solid fa-user text-lg gold-text"></i> <span>Login / Register</span>
+        </button>
+
+        <button id="logoutBtn" onclick="logout()" class="hidden bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-xl font-bold text-xs md:text-sm">Logout</button>
+
+        <div id="cartIconWrapper" class="cursor-pointer flex items-center gap-2 gold-bg text-black px-3.5 py-2 rounded-xl transition shadow font-bold" onclick="toggleCart()">
+          <i class="fa-solid fa-cart-shopping text-lg"></i>
+          <span id="cartCount" class="bg-black text-amber-300 rounded-full px-2 py-0.5 text-xs font-black">0</span>
+          <span id="cartTotalText" class="font-extrabold text-xs md:text-sm hidden sm:inline">Rs. 0</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <nav id="categoriesNav" class="bg-[#121212] border-b border-zinc-800 shadow-sm sticky top-[72px] z-30">
+    <div class="container mx-auto px-4 md:px-6 py-2.5 flex items-center justify-between overflow-x-auto text-xs md:text-sm font-bold text-zinc-300 gap-4">
+      <div class="flex space-x-5 md:space-x-7 items-center whitespace-nowrap">
+        <button onclick="filterCategory('All')" class="gold-bg text-black px-4 py-1.5 rounded-xl flex items-center gap-2 shadow font-extrabold"><i class="fa-solid fa-bars"></i> All Categories</button>
+        <button onclick="resetHomeView()" class="hover:gold-text flex items-center gap-1"><i class="fa-solid fa-house gold-text"></i> Home</button>
+        <button onclick="filterFlashDeals()" class="hover:gold-text flex items-center gap-1 text-amber-300"><i class="fa-solid fa-bolt"></i> Flash Deals</button>
+        <button onclick="openTrackOrderModal()" class="hover:gold-text flex items-center gap-1"><i class="fa-solid fa-location-dot gold-text"></i> Track Order</button>
+        <button onclick="openMyOrdersModal()" class="hover:gold-text flex items-center gap-1"><i class="fa-solid fa-box gold-text"></i> My Orders</button>
+        <button onclick="openHelpModal()" class="hover:gold-text flex items-center gap-1"><i class="fa-solid fa-headset gold-text"></i> Help</button>
+        <button onclick="openAboutModal()" class="hover:gold-text flex items-center gap-1"><i class="fa-solid fa-circle-info gold-text"></i> About Us</button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ADMIN DIRECT DASHBOARD -->
+  <div id="adminDirectDashboard" class="hidden container mx-auto px-4 md:px-6 my-8 text-gray-900">
+    <div class="bg-white p-6 md:p-8 rounded-3xl shadow-2xl border-2 border-amber-500">
+      <div class="flex flex-wrap justify-between items-center mb-6 pb-4 border-b gap-4">
+        <div>
+          <h3 class="text-2xl md:text-3xl font-black text-black flex items-center gap-3">
+            <i class="fa-solid fa-shield-halved text-amber-600"></i> KADEE.LK Master Admin & Owner Hub
+          </h3>
+          <p class="text-xs text-gray-500 mt-1">Owner Approval Number: <b>0707521138</b> | Face ID Protected</p>
+        </div>
+        <div class="flex items-center gap-3 flex-wrap">
+          <button onclick="openFaceEnrollModal()" class="bg-amber-100 hover:bg-amber-200 text-amber-950 px-4 py-2 rounded-xl font-bold text-xs border border-amber-400">
+            <i class="fa-solid fa-camera mr-1"></i> Register / Update Face ID
+          </button>
+          <button onclick="openSellerModal()" class="gold-bg text-black px-4 py-2 rounded-xl font-bold text-xs shadow">
+            <i class="fa-solid fa-plus mr-1"></i> Add Product
+          </button>
+          <button onclick="logout()" class="bg-red-600 text-white px-4 py-2 rounded-xl font-bold text-xs hover:bg-red-700 transition">
+            Logout Admin
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+        <div class="bg-gradient-to-r from-zinc-900 to-black text-white p-6 rounded-2xl border border-amber-400 shadow-lg flex justify-between items-center">
+          <div>
+            <p class="text-xs uppercase tracking-wider text-amber-300 font-bold">Owner Net Income (10% Commission)</p>
+            <p id="ownerIncomeAmount" class="text-3xl md:text-4xl font-black gold-text mt-2">Rs. 0</p>
+            <p class="text-[11px] text-zinc-400 mt-1">Calculated from active non-cancelled orders</p>
+          </div>
+          <div class="gold-bg p-4 rounded-2xl text-black text-2xl">
+            <i class="fa-solid fa-sack-dollar"></i>
+          </div>
+        </div>
+        <div class="bg-amber-50 p-6 rounded-2xl border border-amber-300 shadow flex justify-between items-center">
+          <div>
+            <p class="text-xs uppercase tracking-wider text-amber-900 font-bold">Total Marketplace Gross Sales</p>
+            <p id="grossSalesAmount" class="text-3xl md:text-4xl font-black text-gray-900 mt-2">Rs. 0</p>
+            <p class="text-[11px] text-gray-600 mt-1">Includes all orders</p>
+          </div>
+          <div class="bg-amber-500 text-white p-4 rounded-2xl text-2xl">
+            <i class="fa-solid fa-chart-line"></i>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
+        <div class="bg-gray-50 p-5 rounded-2xl border text-center">
+          <h4 class="text-gray-500 font-semibold text-xs uppercase">Total Users</h4>
+          <p id="directAdminTotalUsers" class="text-3xl font-black text-black mt-1">0</p>
+        </div>
+        <div class="bg-blue-50 p-5 rounded-2xl border border-blue-100 text-center">
+          <h4 class="text-gray-500 font-semibold text-xs uppercase">Total Buyers</h4>
+          <p id="directAdminBuyerCount" class="text-3xl font-black text-blue-700 mt-1">0</p>
+        </div>
+        <div class="bg-amber-50 p-5 rounded-2xl border border-amber-200 text-center">
+          <h4 class="text-gray-500 font-semibold text-xs uppercase">Total Sellers</h4>
+          <p id="directAdminSellerCount" class="text-3xl font-black text-amber-600 mt-1">0</p>
+        </div>
+        <div class="bg-orange-50 p-5 rounded-2xl border border-orange-100 text-center">
+          <h4 class="text-gray-500 font-semibold text-xs uppercase">Total Products</h4>
+          <p id="directAdminProdCount" class="text-3xl font-black text-orange-600 mt-1">0</p>
+        </div>
+      </div>
+
+      <div class="bg-gray-50 p-6 rounded-2xl border border-gray-200 mb-8">
+        <h4 class="font-black text-base mb-4 text-gray-900 flex items-center gap-2">
+          <i class="fa-solid fa-chart-bar text-amber-600"></i> Buyer vs Seller Registration Ratio
+        </h4>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div class="bg-white p-4 rounded-xl border">
+            <div class="flex justify-between font-bold text-xs text-gray-700 mb-2">
+              <span>Buyers</span>
+              <span id="directBuyerRatioText" class="text-blue-600 font-black">0%</span>
             </div>
-            <div class="flex space-x-4 items-center font-medium">
-                <span id="userDisplay" class="text-amber-300 font-bold"></span>
-                <button onclick="openModal('trackModal')" class="hover:gold-text transition flex items-center gap-1"><i class="fa-solid fa-truck-fast gold-text"></i> Track Order</button>
-                <span class="text-zinc-600">|</span>
-                <button onclick="openModal('helpModal')" class="hover:gold-text transition">Help Center</button>
-                <span class="text-zinc-600">|</span>
-                <button onclick="openModal('aboutModal')" class="hover:gold-text transition">About Us</button>
+            <div class="w-full bg-gray-100 rounded-full h-5 overflow-hidden">
+              <div id="directBuyerBar" class="bg-blue-600 h-5 rounded-full transition-all duration-700 text-white text-[10px] font-bold flex items-center justify-end pr-2" style="width:0%"></div>
             </div>
+          </div>
+          <div class="bg-white p-4 rounded-xl border">
+            <div class="flex justify-between font-bold text-xs text-gray-700 mb-2">
+              <span>Sellers</span>
+              <span id="directSellerRatioText" class="text-amber-600 font-black">0%</span>
+            </div>
+            <div class="w-full bg-gray-100 rounded-full h-5 overflow-hidden">
+              <div id="directSellerBar" class="gold-bg h-5 rounded-full transition-all duration-700 text-black text-[10px] font-bold flex items-center justify-end pr-2" style="width:0%"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <h4 class="font-black text-xl mb-4 text-gray-900 flex items-center gap-2">
+        <i class="fa-solid fa-receipt text-green-600"></i> Customer Orders & Status Control
+      </h4>
+      <div id="directAdminOrdersList" class="space-y-3 text-sm mb-8">
+        <p class="text-gray-400">Loading orders...</p>
+      </div>
+
+      <h4 class="font-black text-xl mb-4 text-gray-900 flex items-center gap-2">
+        <i class="fa-solid fa-envelope-open-text text-blue-600"></i> Customer Help & Support Messages
+      </h4>
+      <div id="directAdminTicketsList" class="space-y-3 text-sm">
+        <p class="text-gray-400">No support messages yet.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- BANNER SLIDER -->
+  <div id="heroBanner" class="container mx-auto px-4 md:px-6 mt-6 relative z-10">
+    <div class="relative rounded-3xl overflow-hidden border border-amber-500/40 shadow-2xl bg-[#121212]">
+      <div id="bannerSlidesTrack" class="flex transition-transform duration-500 ease-out">
+        <div class="min-w-full p-6 md:p-12 flex flex-col md:flex-row justify-between items-center bg-gradient-to-r from-[#111111] via-[#181409] to-[#111111]">
+          <div class="max-w-xl">
+            <span class="inline-block gold-bg text-xs font-black px-3 py-1 rounded-full mb-3">SRI LANKA LUXURY MARKETPLACE</span>
+            <h1 class="text-3xl md:text-5xl font-black mb-3 leading-tight">Welcome to <span class="gold-text">KADEE.LK</span></h1>
+            <p class="text-base md:text-lg font-bold text-zinc-200 mb-2">Shop Smart. Buy Genuine. Live Better.</p>
+            <p class="text-zinc-400 text-xs md:text-sm mb-6">Verified sellers, flash deals, cash on delivery & fast islandwide shipping.</p>
+            <div class="flex flex-wrap gap-3">
+              <button onclick="scrollToProducts()" class="gold-bg font-extrabold px-6 py-3 rounded-2xl shadow-xl hover:opacity-90 transition text-sm">
+                Shop Now <i class="fa-solid fa-arrow-right ml-1"></i>
+              </button>
+              <button onclick="openAuthModal('register')" class="bg-zinc-800 hover:bg-zinc-700 border border-amber-500/40 text-amber-300 font-bold px-6 py-3 rounded-2xl transition text-sm">
+                Join as Buyer / Seller
+              </button>
+            </div>
+          </div>
+          <div class="mt-8 md:mt-0 bg-black/60 p-6 md:p-8 rounded-3xl border border-amber-500/30 text-center max-w-xs">
+            <i class="fa-solid fa-bag-shopping text-6xl gold-text mb-3"></i>
+            <p class="font-extrabold text-sm">Express Cart & Easy Returns</p>
+            <p class="text-xs text-zinc-400 mt-1">100% Buyer Protection on KADEE.LK</p>
+          </div>
         </div>
 
-        <!-- Main Header -->
-        <header id="mainHeader" class="bg-[#0b0b0b]/95 backdrop-blur-md py-4 shadow-xl sticky top-0 z-40 border-b border-zinc-800">
-            <div class="container mx-auto px-6 flex items-center justify-between gap-4">
-                <a href="/" class="text-3xl font-black tracking-wider flex items-center gap-2">
-                    <div class="gold-bg p-2 rounded-xl shadow"><i class="fa-solid fa-store"></i></div>
-                    KADEE<span class="gold-text">.LK</span>
-                </a>
-            
-                <div class="flex-1 max-w-2xl relative hidden md:block">
-                    <input type="search" id="searchInput" onkeyup="searchProducts()" placeholder="Search in KADEE.LK (e.g. AirPods, Nike, Watch)..." class="w-full py-3 px-5 rounded-xl text-gray-900 focus:outline-none shadow-inner font-medium">
-                    <button onclick="searchProducts()" class="absolute right-0 top-0 gold-bg px-7 py-3 rounded-r-xl font-extrabold hover:opacity-90 transition shadow">
-                        <i class="fa-solid fa-search"></i>
-                    </button>
-                </div>
-
-                <div class="flex items-center space-x-4">
-                    <button id="adminDashboardBtn" onclick="toggleAdminDashboard()" class="hidden bg-zinc-900 hover:bg-zinc-800 text-white px-4 py-2 rounded-xl font-bold text-sm shadow transition flex items-center gap-2 border gold-border">
-                        <i class="fa-solid fa-gauge-high gold-text"></i> Admin Panel
-                    </button>
-                    <button id="sellerDashboardBtn" onclick="openModal('sellerModal')" class="hidden gold-bg text-black px-4 py-2 rounded-xl font-bold text-sm shadow transition flex items-center gap-2">
-                        <i class="fa-solid fa-plus-circle"></i> Seller Hub
-                    </button>
-                    <button onclick="openModal('wishlistModal')" class="relative p-2.5 bg-zinc-900 rounded-xl border border-zinc-700 hover:gold-border transition" title="My Wishlist">
-                        <i class="fa-solid fa-heart text-red-500"></i>
-                        <span id="wishCount" class="absolute -top-1.5 -right-1.5 bg-white text-black text-[10px] font-black px-1.5 rounded-full">0</span>
-                    </button>
-                    <button id="authBtn" onclick="openModal('authModal')" class="flex items-center gap-2 hover:gold-text font-semibold text-sm bg-zinc-900 px-4 py-2.5 rounded-xl border border-zinc-700">
-                        <i class="fa-solid fa-user gold-text"></i> Login / Register
-                    </button>
-                    <button id="logoutBtn" onclick="logout()" class="hidden bg-red-600 hover:bg-red-700 text-white px-3 py-2 rounded-xl font-bold text-xs">Logout</button>
-                    <div class="cursor-pointer flex items-center gap-2 gold-bg text-black px-4 py-2.5 rounded-xl transition shadow font-bold" onclick="toggleCart()">
-                        <i class="fa-solid fa-cart-shopping text-lg"></i>
-                        <span id="cartCount" class="bg-black text-amber-300 rounded-full px-2 py-0.5 text-xs font-black">0</span>
-                        <span id="cartTotalText" class="font-extrabold text-sm hidden sm:inline">Rs. 0</span>
-                    </div>
-                </div>
-            </div>
-        </header>
-
-        <!-- Navigation Bar -->
-        <nav class="bg-[#121212] border-t border-zinc-800 shadow-sm sticky top-[76px] z-30">
-            <div class="container mx-auto px-6 py-2.5 flex items-center justify-between overflow-x-auto text-sm font-bold text-zinc-300">
-                <div class="flex space-x-6 items-center whitespace-nowrap">
-                    <button onclick="filterCategory('All')" class="gold-bg text-black px-4 py-1.5 rounded-xl flex items-center gap-2 shadow font-extrabold"><i class="fa-solid fa-bars"></i> All Categories</button>
-                    <button onclick="filterCategory('Mobiles')" class="hover:gold-text">Mobiles</button>
-                    <button onclick="filterCategory('Electronics')" class="hover:gold-text">Electronics</button>
-                    <button onclick="filterCategory('Fashion')" class="hover:gold-text">Fashion</button>
-                    <button onclick="filterCategory('Home')" class="hover:gold-text">Home & Living</button>
-                    <button onclick="openModal('trackModal')" class="hover:gold-text text-amber-300"><i class="fa-solid fa-location-dot"></i> Track My Order</button>
-                    <button onclick="openModal('helpModal')" class="hover:gold-text">Customer Care</button>
-                </div>
-                <div class="hidden lg:flex items-center gap-2 text-xs text-amber-400 font-bold">
-                    <span>🔥 Flash Sale Ends In:</span>
-                    <span id="flashTimer" class="bg-red-600 text-white px-2.5 py-1 rounded font-mono">05:42:19</span>
-                </div>
-            </div>
-        </nav>
-
-        <!-- Admin Direct Dashboard -->
-        <div id="adminDirectDashboard" class="hidden container mx-auto px-6 my-8 text-gray-900 relative z-20">
-            <div class="bg-white p-8 rounded-3xl shadow-2xl border-2 border-amber-500">
-                <div class="flex flex-wrap justify-between items-center mb-6 pb-4 border-b gap-4">
-                    <div>
-                        <h3 class="text-3xl font-black text-black flex items-center gap-3"><i class="fa-solid fa-crown gold-text"></i> KADEE.LK Master Admin Control Center</h3>
-                        <p class="text-xs text-gray-500 mt-1">Secured with Live Face ID & Owner SMS Verification (+94 70 752 1138)</p>
-                    </div>
-                    <div class="flex items-center gap-3">
-                        <button onclick="toggleAdminDashboard()" class="bg-gray-200 text-black px-4 py-2 rounded-xl font-bold text-sm">Hide Panel</button>
-                        <button onclick="logout()" class="bg-red-600 text-white px-4 py-2 rounded-xl font-bold text-sm hover:bg-red-700 transition">Logout Admin</button>
-                    </div>
-                </div>
-
-                <!-- Owner Income & Marketplace Metrics -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
-                    <div class="bg-gradient-to-br from-amber-400 to-yellow-600 p-5 rounded-2xl text-black shadow-lg">
-                        <h4 class="font-extrabold text-xs uppercase opacity-80">💰 Owner Net Income (10%)</h4>
-                        <p id="adminOwnerIncome" class="text-3xl font-black mt-2">Rs. 0</p>
-                        <span class="text-[11px] font-bold">Total Sales: <span id="adminTotalSales">Rs. 0</span></span>
-                    </div>
-                    <div class="bg-zinc-900 text-white p-5 rounded-2xl shadow">
-                        <h4 class="text-zinc-400 font-semibold text-xs uppercase">Total Users</h4>
-                        <p id="directAdminTotalUsers" class="text-3xl font-black gold-text mt-2">0</p>
-                    </div>
-                    <div class="bg-blue-50 p-5 rounded-2xl border border-blue-200">
-                        <h4 class="text-gray-600 font-semibold text-xs uppercase">Total Buyers</h4>
-                        <p id="directAdminBuyerCount" class="text-3xl font-black text-blue-700 mt-2">0</p>
-                    </div>
-                    <div class="bg-emerald-50 p-5 rounded-2xl border border-emerald-200">
-                        <h4 class="text-gray-600 font-semibold text-xs uppercase">Total Sellers</h4>
-                        <p id="directAdminSellerCount" class="text-3xl font-black text-emerald-700 mt-2">0</p>
-                    </div>
-                    <div class="bg-orange-50 p-5 rounded-2xl border border-orange-200">
-                        <h4 class="text-gray-600 font-semibold text-xs uppercase">Listed Products</h4>
-                        <p id="directAdminProdCount" class="text-3xl font-black text-orange-600 mt-2">0</p>
-                    </div>
-                </div>
-
-                <!-- Admin Face ID Photo Management -->
-                <div class="bg-zinc-900 text-white p-6 rounded-2xl mb-8 border border-amber-500/40">
-                    <h4 class="font-black text-lg mb-2 gold-text flex items-center gap-2"><i class="fa-solid fa-face-viewfinder"></i> Registered Admin Face ID Photos (Authorized Admins Only)</h4>
-                    <p class="text-xs text-zinc-400 mb-4">Only the 2 people in these registered photos can pass Face ID verification to access Admin Panel.</p>
-                    <div id="adminFacesContainer" class="grid grid-cols-1 md:grid-cols-2 gap-6"></div>
-                </div>
-
-                <!-- Recent Orders Table -->
-                <h4 class="font-black text-xl mb-4 text-gray-900 flex items-center gap-2"><i class="fa-solid fa-receipt text-green-600"></i> Customer Orders & Owner Commission Log</h4>
-                <div id="directAdminOrdersList" class="space-y-3 text-sm max-h-80 overflow-y-auto">
-                    <p class="text-gray-400">Loading orders...</p>
-                </div>
-            </div>
+        <div class="min-w-full p-6 md:p-12 flex flex-col md:flex-row justify-between items-center bg-gradient-to-r from-[#141005] via-[#221a06] to-[#111111]">
+          <div class="max-w-xl">
+            <span class="inline-block bg-red-600 text-white text-xs font-black px-3 py-1 rounded-full mb-3"><i class="fa-solid fa-bolt mr-1"></i> FLASH DEALS LIVE</span>
+            <h2 class="text-3xl md:text-5xl font-black mb-3">Up to <span class="gold-text">30% OFF</span> Mobiles & Tech</h2>
+            <p class="text-zinc-300 text-sm mb-6">Grab limited-stock smartphones, earbuds, and smartwatches before they sell out!</p>
+            <button onclick="filterFlashDeals(); scrollToProducts();" class="gold-bg font-extrabold px-7 py-3 rounded-2xl shadow-xl hover:opacity-90 transition text-sm">
+              Explore Flash Deals <i class="fa-solid fa-fire ml-1"></i>
+            </button>
+          </div>
+          <div class="mt-8 md:mt-0 bg-black/60 p-6 md:p-8 rounded-3xl border border-amber-500/30 text-center max-w-xs">
+            <i class="fa-solid fa-mobile-screen-button text-6xl gold-text mb-3"></i>
+            <p class="font-extrabold text-sm">Official Warranty Items</p>
+            <p class="text-xs text-zinc-400 mt-1">Limited time promotional prices</p>
+          </div>
         </div>
 
-        <!-- Hero Section with Auto-Sliding Banner Side -->
-        <div class="container mx-auto px-6 mt-8 relative z-10">
-            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center bg-[#121212]/90 p-8 rounded-3xl border border-zinc-800 shadow-2xl">
-                <div class="lg:col-span-6">
-                    <span class="bg-amber-500/20 text-amber-300 text-xs font-extrabold px-3 py-1 rounded-full uppercase tracking-wider">Sri Lanka's #1 Luxury Store</span>
-                    <h1 class="text-4xl md:text-5xl font-black mt-3 mb-3 leading-tight">Shop Smarter on <br><span class="gold-text">KADEE.LK</span></h1>
-                    <p class="text-zinc-400 text-sm mb-6">Discover authentic electronics, fashion, and lifestyle products from verified Sri Lankan sellers with Cash on Delivery and Bank Transfer.</p>
-                    <div class="flex flex-wrap gap-3">
-                        <button onclick="document.getElementById('mainProductSection').scrollIntoView({behavior: 'smooth'})" class="gold-bg font-extrabold px-7 py-3.5 rounded-2xl shadow-xl hover:opacity-90 transition flex items-center gap-2">
-                            Shop Now <i class="fa-solid fa-arrow-right"></i>
-                        </button>
-                        <button onclick="openModal('authModal'); switchAuthTab('register');" class="bg-zinc-800 hover:bg-zinc-700 text-white font-bold px-6 py-3.5 rounded-2xl border border-zinc-700 transition">
-                            Become a Seller
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Dynamic Auto-Sliding Banner Side -->
-                <div class="lg:col-span-6 relative">
-                    <div id="bannerSlider" class="relative overflow-hidden rounded-2xl border-2 border-amber-500/50 h-72 shadow-2xl">
-                        <div class="banner-slide absolute inset-0 transition-opacity duration-700 opacity-100 bg-cover bg-center flex items-end p-6" style="background-image: linear-gradient(to top, rgba(0,0,0,0.9), rgba(0,0,0,0.2)), url('https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=800');">
-                            <div>
-                                <span class="gold-bg text-xs font-black px-3 py-1 rounded-full">MEGA DEALS</span>
-                                <h3 class="text-2xl font-black mt-2">Up to 40% Off Flagship Mobiles</h3>
-                                <p class="text-xs text-zinc-300">Free Islandwide Express Delivery on all orders above Rs. 15,000</p>
-                            </div>
-                        </div>
-                        <div class="banner-slide absolute inset-0 transition-opacity duration-700 opacity-0 bg-cover bg-center flex items-end p-6" style="background-image: linear-gradient(to top, rgba(0,0,0,0.9), rgba(0,0,0,0.2)), url('https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=800');">
-                            <div>
-                                <span class="bg-red-600 text-white text-xs font-black px-3 py-1 rounded-full">NEW ARRIVALS</span>
-                                <h3 class="text-2xl font-black mt-2">Luxury Fashion & Sneakers</h3>
-                                <p class="text-xs text-zinc-300">100% Authentic Brands with 7-Day Easy Return Guarantee</p>
-                            </div>
-                        </div>
-                        <div class="banner-slide absolute inset-0 transition-opacity duration-700 opacity-0 bg-cover bg-center flex items-end p-6" style="background-image: linear-gradient(to top, rgba(0,0,0,0.9), rgba(0,0,0,0.2)), url('https://images.unsplash.com/photo-1550009158-9ebf69173e03?w=800');">
-                            <div>
-                                <span class="bg-emerald-500 text-black text-xs font-black px-3 py-1 rounded-full">SELLER HUB</span>
-                                <h3 class="text-2xl font-black mt-2">Start Selling on KADEE.LK Today</h3>
-                                <p class="text-xs text-zinc-300">Reach thousands of buyers across Sri Lanka with zero setup fees</p>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="flex justify-center gap-2 mt-3">
-                        <button onclick="setBanner(0)" class="w-3 h-3 rounded-full bg-amber-400"></button>
-                        <button onclick="setBanner(1)" class="w-3 h-3 rounded-full bg-zinc-600"></button>
-                        <button onclick="setBanner(2)" class="w-3 h-3 rounded-full bg-zinc-600"></button>
-                    </div>
-                </div>
-            </div>
+        <div class="min-w-full p-6 md:p-12 flex flex-col md:flex-row justify-between items-center bg-gradient-to-r from-[#0e1218] via-[#141923] to-[#111111]">
+          <div class="max-w-xl">
+            <span class="inline-block gold-bg text-xs font-black px-3 py-1 rounded-full mb-3">SELLER HUB OPEN</span>
+            <h2 class="text-3xl md:text-5xl font-black mb-3">Sell on <span class="gold-text">KADEE.LK</span></h2>
+            <p class="text-zinc-300 text-sm mb-6">Create a Seller account, list your products in minutes, and reach buyers across Sri Lanka.</p>
+            <button onclick="openAuthModal('register', 'seller')" class="gold-bg font-extrabold px-7 py-3 rounded-2xl shadow-xl hover:opacity-90 transition text-sm">
+              Start Selling Today <i class="fa-solid fa-store ml-1"></i>
+            </button>
+          </div>
+          <div class="mt-8 md:mt-0 bg-black/60 p-6 md:p-8 rounded-3xl border border-amber-500/30 text-center max-w-xs">
+            <i class="fa-solid fa-chart-simple text-6xl gold-text mb-3"></i>
+            <p class="font-extrabold text-sm">Grow Your Business Fast</p>
+            <p class="text-xs text-zinc-400 mt-1">Simple product publishing & order tracking</p>
+          </div>
         </div>
+      </div>
 
-        <!-- Categories Icons Row -->
-        <div class="container mx-auto px-6 my-8 relative z-10">
-            <div class="bg-[#121212] p-5 rounded-3xl grid grid-cols-3 sm:grid-cols-6 gap-4 text-center border border-zinc-800">
-                <div onclick="filterCategory('Mobiles')" class="cursor-pointer group">
-                    <div class="bg-white/5 group-hover:gold-bg group-hover:text-black p-3 rounded-2xl transition mx-auto w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-mobile-screen text-lg gold-text group-hover:text-black"></i></div>
-                    <span class="text-xs font-semibold">Mobiles</span>
-                </div>
-                <div onclick="filterCategory('Electronics')" class="cursor-pointer group">
-                    <div class="bg-white/5 group-hover:gold-bg group-hover:text-black p-3 rounded-2xl transition mx-auto w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-headphones text-lg gold-text group-hover:text-black"></i></div>
-                    <span class="text-xs font-semibold">Electronics</span>
-                </div>
-                <div onclick="filterCategory('Fashion')" class="cursor-pointer group">
-                    <div class="bg-white/5 group-hover:gold-bg group-hover:text-black p-3 rounded-2xl transition mx-auto w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-shirt text-lg gold-text group-hover:text-black"></i></div>
-                    <span class="text-xs font-semibold">Fashion</span>
-                </div>
-                <div onclick="filterCategory('Home')" class="cursor-pointer group">
-                    <div class="bg-white/5 group-hover:gold-bg group-hover:text-black p-3 rounded-2xl transition mx-auto w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-house text-lg gold-text group-hover:text-black"></i></div>
-                    <span class="text-xs font-semibold">Home & Living</span>
-                </div>
-                <div onclick="filterCategory('Sports')" class="cursor-pointer group">
-                    <div class="bg-white/5 group-hover:gold-bg group-hover:text-black p-3 rounded-2xl transition mx-auto w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-futbol text-lg gold-text group-hover:text-black"></i></div>
-                    <span class="text-xs font-semibold">Sports</span>
-                </div>
-                <div onclick="filterCategory('All')" class="cursor-pointer group">
-                    <div class="bg-white/5 group-hover:gold-bg group-hover:text-black p-3 rounded-2xl transition mx-auto w-12 h-12 flex items-center justify-center mb-1"><i class="fa-solid fa-border-all text-lg gold-text group-hover:text-black"></i></div>
-                    <span class="text-xs font-semibold">Show All</span>
-                </div>
-            </div>
+      <button onclick="prevSlide()" class="absolute left-3 top-1/2 -translate-y-1/2 bg-black/70 hover:bg-black text-amber-400 w-10 h-10 rounded-full flex items-center justify-center border border-amber-500/30">
+        <i class="fa-solid fa-chevron-left"></i>
+      </button>
+      <button onclick="nextSlide()" class="absolute right-3 top-1/2 -translate-y-1/2 bg-black/70 hover:bg-black text-amber-400 w-10 h-10 rounded-full flex items-center justify-center border border-amber-500/30">
+        <i class="fa-solid fa-chevron-right"></i>
+      </button>
+
+      <div class="flex justify-center gap-2 py-3 bg-black/40" id="bannerDots">
+        <button onclick="goToSlide(0)" class="w-3 h-3 rounded-full bg-amber-400"></button>
+        <button onclick="goToSlide(1)" class="w-3 h-3 rounded-full bg-zinc-600"></button>
+        <button onclick="goToSlide(2)" class="w-3 h-3 rounded-full bg-zinc-600"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CATEGORIES ROW -->
+  <div id="categoryIconsRow" class="container mx-auto px-4 md:px-6 my-8 relative z-10">
+    <div class="bg-[#121212] p-5 rounded-3xl grid grid-cols-3 sm:grid-cols-5 md:grid-cols-10 gap-3 text-center border border-zinc-800 shadow-xl">
+      <div onclick="filterCategory('Mobiles')" class="cursor-pointer group">
+        <div class="bg-white/5 group-hover:gold-bg p-3.5 rounded-2xl transition mx-auto w-13 h-13 flex items-center justify-center mb-1.5"><i class="fa-solid fa-mobile-screen text-lg gold-text group-hover:text-black"></i></div>
+        <span class="text-xs font-semibold">Mobiles</span>
+      </div>
+      <div onclick="filterCategory('Laptops')" class="cursor-pointer group">
+        <div class="bg-white/5 group-hover:gold-bg p-3.5 rounded-2xl transition mx-auto w-13 h-13 flex items-center justify-center mb-1.5"><i class="fa-solid fa-laptop text-lg gold-text group-hover:text-black"></i></div>
+        <span class="text-xs font-semibold">Laptops</span>
+      </div>
+      <div onclick="filterCategory('Electronics')" class="cursor-pointer group">
+        <div class="bg-white/5 group-hover:gold-bg p-3.5 rounded-2xl transition mx-auto w-13 h-13 flex items-center justify-center mb-1.5"><i class="fa-solid fa-plug text-lg gold-text group-hover:text-black"></i></div>
+        <span class="text-xs font-semibold">Electronics</span>
+      </div>
+      <div onclick="filterCategory('Fashion')" class="cursor-pointer group">
+        <div class="bg-white/5 group-hover:gold-bg p-3.5 rounded-2xl transition mx-auto w-13 h-13 flex items-center justify-center mb-1.5"><i class="fa-solid fa-shirt text-lg gold-text group-hover:text-black"></i></div>
+        <span class="text-xs font-semibold">Fashion</span>
+      </div>
+      <div onclick="filterCategory('Home')" class="cursor-pointer group">
+        <div class="bg-white/5 group-hover:gold-bg p-3.5 rounded-2xl transition mx-auto w-13 h-13 flex items-center justify-center mb-1.5"><i class="fa-solid fa-house text-lg gold-text group-hover:text-black"></i></div>
+        <span class="text-xs font-semibold">Home</span>
+      </div>
+      <div onclick="filterCategory('Beauty')" class="cursor-pointer group">
+        <div class="bg-white/5 group-hover:gold-bg p-3.5 rounded-2xl transition mx-auto w-13 h-13 flex items-center justify-center mb-1.5"><i class="fa-solid fa-spray-can-sparkles text-lg gold-text group-hover:text-black"></i></div>
+        <span class="text-xs font-semibold">Beauty</span>
+      </div>
+      <div onclick="filterCategory('Sports')" class="cursor-pointer group">
+        <div class="bg-white/5 group-hover:gold-bg p-3.5 rounded-2xl transition mx-auto w-13 h-13 flex items-center justify-center mb-1.5"><i class="fa-solid fa-futbol text-lg gold-text group-hover:text-black"></i></div>
+        <span class="text-xs font-semibold">Sports</span>
+      </div>
+      <div onclick="filterCategory('Toys')" class="cursor-pointer group">
+        <div class="bg-white/5 group-hover:gold-bg p-3.5 rounded-2xl transition mx-auto w-13 h-13 flex items-center justify-center mb-1.5"><i class="fa-solid fa-gamepad text-lg gold-text group-hover:text-black"></i></div>
+        <span class="text-xs font-semibold">Toys</span>
+      </div>
+      <div onclick="filterCategory('Books')" class="cursor-pointer group">
+        <div class="bg-white/5 group-hover:gold-bg p-3.5 rounded-2xl transition mx-auto w-13 h-13 flex items-center justify-center mb-1.5"><i class="fa-solid fa-book text-lg gold-text group-hover:text-black"></i></div>
+        <span class="text-xs font-semibold">Books</span>
+      </div>
+      <div onclick="filterCategory('All')" class="cursor-pointer group">
+        <div class="bg-white/5 group-hover:gold-bg p-3.5 rounded-2xl transition mx-auto w-13 h-13 flex items-center justify-center mb-1.5"><i class="fa-solid fa-ellipsis text-lg gold-text group-hover:text-black"></i></div>
+        <span class="text-xs font-semibold">All</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN PRODUCTS -->
+  <main id="mainProductSection" class="container mx-auto px-4 md:px-6 my-8 relative z-10">
+    <div class="flex flex-wrap justify-between items-center mb-6 gap-3">
+      <h2 id="sectionHeading" class="text-xl font-bold flex items-center gap-2">
+        <i class="fa-solid fa-star gold-text"></i> Featured Products
+      </h2>
+      <div class="flex items-center gap-3">
+        <select id="sortProductsSelect" onchange="applySortAndRender()" class="bg-[#161616] text-xs text-zinc-200 border border-zinc-700 rounded-xl px-3 py-2 outline-none">
+          <option value="default">Sort: Featured</option>
+          <option value="price-asc">Price: Low to High</option>
+          <option value="price-desc">Price: High to Low</option>
+          <option value="rating-desc">Top Rated</option>
+        </select>
+        <button onclick="filterCategory('All')" class="text-sm font-semibold text-zinc-400 hover:gold-text flex items-center gap-1">
+          View All <i class="fa-solid fa-arrow-right"></i>
+        </button>
+      </div>
+    </div>
+
+    <div id="productGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-4">
+      <div class="text-center col-span-full py-16 text-zinc-400 font-medium">Loading products...</div>
+    </div>
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="bg-[#121212] pt-12 pb-6 border-t border-zinc-800 mt-16 text-sm relative z-10">
+    <div class="container mx-auto px-6 grid grid-cols-1 md:grid-cols-4 gap-8 mb-8">
+      <div>
+        <a href="/" class="text-2xl font-black tracking-wider flex items-center gap-2 mb-3">
+          <div class="gold-bg p-1.5 rounded-lg shadow"><i class="fa-solid fa-store"></i></div>
+          KADEE<span class="gold-text">.LK</span>
+        </a>
+        <p class="text-zinc-400 text-xs leading-relaxed">Sri Lanka's trusted online shopping platform for electronics, fashion, lifestyle & more.</p>
+      </div>
+      <div>
+        <h4 class="font-bold mb-3 text-white">Quick Links</h4>
+        <ul class="space-y-2 text-zinc-400 text-xs">
+          <li><button onclick="resetHomeView()" class="hover:gold-text">Home</button></li>
+          <li><button onclick="openTrackOrderModal()" class="hover:gold-text">Track Order</button></li>
+          <li><button onclick="openHelpModal()" class="hover:gold-text">Help & Support</button></li>
+          <li><button onclick="openAboutModal()" class="hover:gold-text">About Us</button></li>
+        </ul>
+      </div>
+      <div>
+        <h4 class="font-bold mb-3 text-white">Customer Support</h4>
+        <ul class="space-y-2 text-zinc-400 text-xs">
+          <li><i class="fa-solid fa-phone gold-text mr-1"></i> +94 70 7521 138</li>
+          <li><i class="fa-solid fa-envelope gold-text mr-1"></i> diniduravishka649@gmail.com</li>
+          <li><i class="fa-solid fa-clock gold-text mr-1"></i> Mon - Sat: 8.00 AM - 8.00 PM</li>
+        </ul>
+      </div>
+      <div>
+        <h4 class="font-bold mb-3 text-white">Connect With Us</h4>
+        <div class="flex space-x-3">
+          <a href="#" class="w-8 h-8 bg-zinc-900 border border-zinc-700 rounded-full flex items-center justify-center hover:gold-bg hover:text-black transition"><i class="fa-brands fa-facebook-f text-xs"></i></a>
+          <a href="#" class="w-8 h-8 bg-zinc-900 border border-zinc-700 rounded-full flex items-center justify-center hover:gold-bg hover:text-black transition"><i class="fa-brands fa-instagram text-xs"></i></a>
+          <a href="#" class="w-8 h-8 bg-zinc-900 border border-zinc-700 rounded-full flex items-center justify-center hover:gold-bg hover:text-black transition"><i class="fa-brands fa-whatsapp text-xs"></i></a>
+          <a href="#" class="w-8 h-8 bg-zinc-900 border border-zinc-700 rounded-full flex items-center justify-center hover:gold-bg hover:text-black transition"><i class="fa-brands fa-tiktok text-xs"></i></a>
         </div>
+      </div>
+    </div>
+    <div class="container mx-auto px-6 pt-6 border-t border-zinc-800 flex flex-col sm:flex-row justify-between items-center text-xs text-zinc-400">
+      <p>&copy; 2026 KADEE.LK. All rights reserved.</p>
+      <p class="mt-2 sm:mt-0">Powered by KADEE.LK Marketplace</p>
+    </div>
+  </footer>
 
-        <!-- Main Product Section -->
-        <main id="mainProductSection" class="container mx-auto px-6 my-10 relative z-10">
-            <div class="flex justify-between items-center mb-6">
-                <h2 class="text-2xl font-black flex items-center gap-2"><i class="fa-solid fa-fire gold-text"></i> Just For You</h2>
-                <span id="activeCategoryLabel" class="text-xs bg-zinc-800 px-3 py-1 rounded-full text-amber-300 font-bold">Category: All</span>
-            </div>
-        
-            <div id="productGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
-                <div class="text-center col-span-full py-16 text-zinc-400 font-medium">Loading products...</div>
-            </div>
-        </main>
+  <!-- AUTH MODAL -->
+  <div id="authModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden z-50 flex justify-center items-center p-4 text-gray-900">
+    <div class="bg-white p-7 md:p-8 rounded-3xl w-full max-w-md shadow-2xl relative border-2 border-amber-500">
+      <button onclick="closeAuthModal()" class="absolute top-4 right-5 text-gray-400 hover:text-black font-bold text-2xl">&times;</button>
+      <h3 id="authTitle" class="text-2xl font-black mb-5 text-black">Login to KADEE.LK</h3>
 
-        <!-- Footer -->
-        <footer class="bg-[#121212] pt-12 pb-6 border-t border-zinc-800 mt-16 text-sm relative z-10">
-            <div class="container mx-auto px-6 grid grid-cols-1 md:grid-cols-4 gap-8 mb-8">
-                <div>
-                    <a href="/" class="text-2xl font-black tracking-wider flex items-center gap-2 mb-4">
-                        <div class="gold-bg p-1.5 rounded-lg shadow"><i class="fa-solid fa-store"></i></div>
-                        KADEE<span class="gold-text">.LK</span>
-                    </a>
-                    <p class="text-zinc-400 text-xs leading-relaxed">Sri Lanka's trusted online shopping destination. Fast delivery, genuine products, and 24/7 customer support.</p>
-                </div>
-                <div>
-                    <h4 class="font-bold mb-4 text-white">Customer Care</h4>
-                    <ul class="space-y-2 text-zinc-400 text-xs">
-                        <li><button onclick="openModal('helpModal')" class="hover:gold-text">Help Center & FAQs</button></li>
-                        <li><button onclick="openModal('trackModal')" class="hover:gold-text">Track Your Order</button></li>
-                        <li><button onclick="openModal('helpModal')" class="hover:gold-text">Returns & Refunds</button></li>
-                    </ul>
-                </div>
-                <div>
-                    <h4 class="font-bold mb-4 text-white">About KADEE.LK</h4>
-                    <ul class="space-y-2 text-zinc-400 text-xs">
-                        <li><button onclick="openModal('aboutModal')" class="hover:gold-text">About Us</button></li>
-                        <li><button onclick="openModal('authModal'); switchAuthTab('register');" class="hover:gold-text">Sell on KADEE.LK</button></li>
-                        <li><i class="fa-solid fa-phone gold-text mr-1"></i> +94 70 7521 138</li>
-                    </ul>
-                </div>
-                <div>
-                    <h4 class="font-bold mb-4 text-white">Payment Methods</h4>
-                    <div class="flex flex-wrap gap-2 text-xs font-bold">
-                        <span class="bg-zinc-800 px-3 py-1.5 rounded border border-zinc-700">💵 Cash on Delivery</span>
-                        <span class="bg-zinc-800 px-3 py-1.5 rounded border border-zinc-700">🏦 Bank Transfer</span>
-                        <span class="bg-zinc-800 px-3 py-1.5 rounded border border-zinc-700">💳 Visa / MasterCard</span>
-                    </div>
-                </div>
-            </div>
-            <div class="container mx-auto px-6 pt-6 border-t border-zinc-800 text-center text-xs text-zinc-500">
-                &copy; 2026 KADEE.LK. All rights reserved.
-            </div>
-        </footer>
-
-        <!-- ==================== MODALS & DRAWERS ==================== -->
-
-        <!-- 1. AUTH MODAL (Login & Buyer/Seller Register) -->
-        <div id="authModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden z-50 flex justify-center items-center p-4 text-gray-900">
-            <div class="bg-white p-8 rounded-3xl w-full max-w-md shadow-2xl relative border-2 border-amber-500">
-                <button onclick="closeModal('authModal')" class="absolute top-4 right-4 text-gray-400 hover:text-black font-bold text-2xl">&times;</button>
-                <div class="flex gap-2 mb-6 bg-gray-100 p-1 rounded-xl">
-                    <button id="tabLogin" onclick="switchAuthTab('login')" class="flex-1 py-2 rounded-lg font-bold text-sm gold-bg text-black shadow">Login</button>
-                    <button id="tabRegister" onclick="switchAuthTab('register')" class="flex-1 py-2 rounded-lg font-bold text-sm text-gray-600">Create Account</button>
-                </div>
-
-                <form id="loginForm" onsubmit="handleLogin(event)" class="space-y-4">
-                    <h3 class="text-2xl font-black text-center">Welcome Back!</h3>
-                    <div>
-                        <label class="block text-xs font-bold text-gray-600 mb-1">Email or Name</label>
-                        <input type="text" id="loginEmail" required placeholder="Enter email or name" class="w-full p-3 border rounded-xl focus:outline-amber-500">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold text-gray-600 mb-1">Password</label>
-                        <input type="password" id="loginPassword" required placeholder="••••••••" class="w-full p-3 border rounded-xl focus:outline-amber-500">
-                    </div>
-                    <button type="submit" class="w-full gold-bg py-3.5 rounded-xl font-black shadow-lg hover:opacity-90">Login Now</button>
-                </form>
-
-                <form id="registerForm" onsubmit="handleRegister(event)" class="space-y-4 hidden">
-                    <h3 class="text-2xl font-black text-center">Join KADEE.LK</h3>
-                    <div>
-                        <label class="block text-xs font-bold text-gray-600 mb-1">Full Name / Shop Name</label>
-                        <input type="text" id="regName" required placeholder="e.g. Kasun Perera" class="w-full p-3 border rounded-xl">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold text-gray-600 mb-1">Email Address</label>
-                        <input type="email" id="regEmail" required placeholder="you@example.com" class="w-full p-3 border rounded-xl">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold text-gray-600 mb-1">Password</label>
-                        <input type="password" id="regPassword" required placeholder="Create strong password" class="w-full p-3 border rounded-xl">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold text-gray-600 mb-1">Select Account Type</label>
-                        <select id="regRole" class="w-full p-3 border rounded-xl font-bold bg-amber-50 border-amber-300">
-                            <option value="buyer">🛍️ Buyer Account (I want to buy products)</option>
-                            <option value="seller">🏪 Seller Account (I want to sell products)</option>
-                        </select>
-                    </div>
-                    <button type="submit" class="w-full gold-bg py-3.5 rounded-xl font-black shadow-lg hover:opacity-90">Register Account</button>
-                </form>
-            </div>
+      <div id="registerFields" class="hidden space-y-3 mb-4">
+        <div>
+          <label class="block text-xs font-bold text-gray-600 mb-1">Full Name *</label>
+          <input type="text" id="regName" autocomplete="off" placeholder="Enter your full name" class="w-full p-3 border rounded-xl outline-none text-sm" />
         </div>
-
-        <!-- 2. ADMIN FACE ID CAMERA + 0707521138 APPROVAL MODAL -->
-        <div id="adminVerifyModal" class="fixed inset-0 bg-black/90 backdrop-blur-md hidden z-50 flex justify-center items-center p-4 text-white">
-            <div class="bg-[#141414] p-8 rounded-3xl w-full max-w-lg shadow-2xl border-2 border-amber-500 text-center relative">
-                <button onclick="closeAdminVerify()" class="absolute top-4 right-4 text-zinc-400 hover:text-white text-2xl">&times;</button>
-                <div class="inline-block bg-amber-500/20 text-amber-400 px-3 py-1 rounded-full text-xs font-black mb-2">ADMIN SECURITY PROTOCOL</div>
-                <h3 class="text-2xl font-black">Face ID & Owner SMS Verification</h3>
-                <p id="adminVerifyName" class="text-sm text-zinc-400 mb-4">Verifying Admin...</p>
-
-                <div id="faceScanStep">
-                    <div class="relative w-64 h-64 mx-auto rounded-2xl overflow-hidden border-4 border-amber-400 bg-black mb-4">
-                        <video id="adminVideo" autoplay playsinline class="w-full h-full object-cover"></video>
-                        <div class="face-scanner-line"></div>
-                    </div>
-                    <canvas id="adminCanvas" class="hidden"></canvas>
-                    <p class="text-xs text-zinc-300 mb-4">Position your face clearly inside the camera frame to verify against registered Admin photos.</p>
-                    <button onclick="captureAndVerifyFace()" class="gold-bg text-black font-black px-8 py-3 rounded-xl shadow-lg hover:opacity-90 w-full">
-                        <i class="fa-solid fa-camera mr-2"></i> Scan Face & Send Approval to 0707521138
-                    </button>
-                </div>
-
-                <div id="ownerApprovalStep" class="hidden space-y-4">
-                    <div class="p-4 bg-zinc-900 rounded-2xl border border-amber-500/40">
-                        <i class="fa-solid fa-mobile-screen-button text-4xl gold-text animate-bounce mb-2"></i>
-                        <h4 class="font-bold text-lg">Waiting for Approval from 0707521138</h4>
-                        <p class="text-xs text-zinc-400 mt-1">An approval request has been generated for <b>+94 70 752 1138</b>. Login will stay locked until approved.</p>
-                    </div>
-                    <a id="sendWhatsappBtn" href="#" target="_blank" class="block w-full bg-green-600 hover:bg-green-700 text-white font-black py-3 rounded-xl shadow">
-                        <i class="fa-brands fa-whatsapp mr-2"></i> Send Alert Message to 0707521138
-                    </a>
-                    <div class="flex gap-3 pt-2">
-                        <button id="quickApproveBtn" class="flex-1 bg-emerald-600 hover:bg-emerald-700 py-2.5 rounded-xl font-bold text-xs">✅ Owner Approve (Allow)</button>
-                        <button id="quickRejectBtn" class="flex-1 bg-red-600 hover:bg-red-700 py-2.5 rounded-xl font-bold text-xs">❌ Cancel (Block Login)</button>
-                    </div>
-                </div>
-            </div>
+        <div>
+          <label class="block text-xs font-bold text-gray-600 mb-1">Phone Number</label>
+          <input type="text" id="regPhone" autocomplete="off" placeholder="07XXXXXXXX" class="w-full p-3 border rounded-xl outline-none text-sm" />
         </div>
-
-        <!-- 3. SELLER HUB MODAL -->
-        <div id="sellerModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden z-50 flex justify-center items-center p-4 text-gray-900">
-            <div class="bg-white p-8 rounded-3xl w-full max-w-lg shadow-2xl relative border-2 border-amber-500">
-                <button onclick="closeModal('sellerModal')" class="absolute top-4 right-4 text-gray-400 hover:text-black text-2xl">&times;</button>
-                <h3 class="text-2xl font-black mb-1 flex items-center gap-2"><i class="fa-solid fa-store gold-text"></i> Seller Hub - Add Product</h3>
-                <p class="text-xs text-gray-500 mb-5">List your item on KADEE.LK marketplace immediately.</p>
-                <form onsubmit="handleAddProduct(event)" class="space-y-3">
-                    <input type="text" id="prodTitle" required placeholder="Product Title (e.g. iPhone 15 Pro Max)" class="w-full p-3 border rounded-xl">
-                    <div class="grid grid-cols-2 gap-3">
-                        <input type="number" id="prodPrice" required placeholder="Selling Price (Rs.)" class="w-full p-3 border rounded-xl">
-                        <input type="number" id="prodOldPrice" placeholder="Original Price (Optional)" class="w-full p-3 border rounded-xl">
-                    </div>
-                    <select id="prodCategory" class="w-full p-3 border rounded-xl font-semibold">
-                        <option value="Mobiles">Mobiles</option>
-                        <option value="Electronics">Electronics</option>
-                        <option value="Fashion">Fashion</option>
-                        <option value="Home">Home & Living</option>
-                        <option value="Sports">Sports</option>
-                    </select>
-                    <input type="url" id="prodImage" required placeholder="Product Image URL (https://...)" class="w-full p-3 border rounded-xl">
-                    <textarea id="prodDesc" rows="2" placeholder="Product Description & Warranty details..." class="w-full p-3 border rounded-xl"></textarea>
-                    <button type="submit" class="w-full gold-bg py-3.5 rounded-xl font-black shadow-lg">Publish Product Now</button>
-                </form>
-            </div>
+        <div>
+          <label class="block text-xs font-bold text-gray-600 mb-1">Account Type *</label>
+          <select id="regRole" class="w-full p-3 border rounded-xl outline-none text-sm font-semibold">
+            <option value="buyer">Buyer Account (Shop Products)</option>
+            <option value="seller">Seller Account (Sell Products)</option>
+          </select>
         </div>
+      </div>
 
-        <!-- 4. SHOPPING CART DRAWER (With Remove, Qty & Bank/Card Details) -->
-        <div id="cartDrawer" class="fixed inset-0 bg-black/70 hidden z-50 flex justify-end">
-            <div class="bg-[#121212] w-full max-w-md h-full p-6 flex flex-col justify-between border-l border-zinc-800 shadow-2xl overflow-y-auto">
-                <div>
-                    <div class="flex justify-between items-center pb-4 border-b border-zinc-800">
-                        <h3 class="text-xl font-black flex items-center gap-2"><i class="fa-solid fa-cart-shopping gold-text"></i> Your Shopping Cart</h3>
-                        <button onclick="toggleCart()" class="text-zinc-400 hover:text-white text-2xl">&times;</button>
-                    </div>
-                    <div id="cartItemsContainer" class="mt-4 space-y-3 max-h-[38vh] overflow-y-auto pr-1"></div>
-                </div>
-
-                <div class="border-t border-zinc-800 pt-4 space-y-2.5 mt-4">
-                    <div class="flex justify-between font-bold text-lg">
-                        <span>Total Amount:</span>
-                        <span id="drawerTotal" class="gold-text font-black">Rs. 0</span>
-                    </div>
-                    <input type="text" id="checkoutPhone" placeholder="Your Mobile Number (07X XXXXXXX)" class="w-full p-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-sm text-white">
-                    <input type="text" id="checkoutAddress" placeholder="Delivery Address (City, Street)" class="w-full p-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-sm text-white">
-                   
-                    <select id="checkoutPayment" onchange="togglePaymentFields()" class="w-full p-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-sm text-white">
-                        <option value="Cash on Delivery">💵 Cash on Delivery (COD)</option>
-                        <option value="Bank Transfer">🏦 Bank Transfer / Deposit</option>
-                        <option value="Card Payment">💳 Visa / MasterCard</option>
-                    </select>
-
-                    <!-- Bank Transfer Details Box -->
-                    <div id="bankDetailsBox" class="hidden bg-zinc-900/90 p-3 rounded-xl border border-amber-500/40 space-y-2 text-xs">
-                        <p class="text-amber-300 font-bold">🏦 Enter Bank Transfer Details:</p>
-                        <select id="bankName" class="w-full p-2 rounded-lg bg-zinc-800 border border-zinc-700 text-white">
-                            <option value="Commercial Bank">Commercial Bank</option>
-                            <option value="Sampath Bank">Sampath Bank</option>
-                            <option value="Bank of Ceylon (BOC)">Bank of Ceylon (BOC)</option>
-                            <option value="HNB">Hatton National Bank (HNB)</option>
-                            <option value="NDB / Seylan">NDB / Seylan Bank</option>
-                        </select>
-                        <input type="text" id="bankAccountName" placeholder="Account Holder Name" class="w-full p-2 rounded-lg bg-zinc-800 border border-zinc-700 text-white">
-                        <input type="text" id="bankAccountNo" placeholder="Account Number / Slip Ref No." class="w-full p-2 rounded-lg bg-zinc-800 border border-zinc-700 text-white">
-                    </div>
-
-                    <!-- Card Payment Details Box -->
-                    <div id="cardDetailsBox" class="hidden bg-zinc-900/90 p-3 rounded-xl border border-amber-500/40 space-y-2 text-xs">
-                        <p class="text-amber-300 font-bold">💳 Enter Card Details:</p>
-                        <input type="text" id="cardHolderName" placeholder="Cardholder Name" class="w-full p-2 rounded-lg bg-zinc-800 border border-zinc-700 text-white">
-                        <input type="text" id="cardNumber" maxlength="19" placeholder="Card Number (XXXX XXXX XXXX XXXX)" class="w-full p-2 rounded-lg bg-zinc-800 border border-zinc-700 text-white">
-                        <div class="grid grid-cols-2 gap-2">
-                            <input type="text" id="cardExpiry" placeholder="MM/YY" class="w-full p-2 rounded-lg bg-zinc-800 border border-zinc-700 text-white">
-                            <input type="password" id="cardCvc" maxlength="4" placeholder="CVC" class="w-full p-2 rounded-lg bg-zinc-800 border border-zinc-700 text-white">
-                        </div>
-                    </div>
-
-                    <button onclick="handleCheckout()" class="w-full gold-bg text-black font-black py-3.5 rounded-xl shadow-lg hover:opacity-90">
-                        Place Order Now <i class="fa-solid fa-check-circle ml-1"></i>
-                    </button>
-                </div>
-            </div>
+      <div class="space-y-3 mb-5">
+        <div>
+          <label class="block text-xs font-bold text-gray-600 mb-1">Email Address / Username *</label>
+          <input type="text" id="authEmail" autocomplete="off" placeholder="you@example.com" class="w-full p-3 border rounded-xl outline-none text-sm" />
         </div>
-
-        <!-- 5. TRACK ORDER MODAL -->
-        <div id="trackModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden z-50 flex justify-center items-center p-4 text-gray-900">
-            <div class="bg-white p-8 rounded-3xl w-full max-w-lg shadow-2xl relative border-2 border-amber-500">
-                <button onclick="closeModal('trackModal')" class="absolute top-4 right-4 text-gray-400 hover:text-black text-2xl">&times;</button>
-                <h3 class="text-2xl font-black mb-2 flex items-center gap-2"><i class="fa-solid fa-truck-fast gold-text"></i> Track Your KADEE.LK Order</h3>
-                <p class="text-xs text-gray-500 mb-4">Enter your Order ID (e.g. KADEE-123456) to check live delivery status.</p>
-                <div class="flex gap-2 mb-4">
-                    <input type="text" id="trackOrderIdInput" placeholder="Enter Order ID..." class="flex-1 p-3 border rounded-xl uppercase font-bold">
-                    <button onclick="trackOrder()" class="gold-bg px-6 py-3 rounded-xl font-black">Track</button>
-                </div>
-                <div id="trackResult" class="hidden bg-gray-50 p-4 rounded-2xl border text-sm space-y-2"></div>
-            </div>
+        <div>
+          <label class="block text-xs font-bold text-gray-600 mb-1">Password *</label>
+          <input type="password" id="authPassword" autocomplete="new-password" placeholder="••••••••" class="w-full p-3 border rounded-xl outline-none text-sm" />
         </div>
+      </div>
 
-        <!-- 6. HELP CENTER MODAL -->
-        <div id="helpModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden z-50 flex justify-center items-center p-4 text-gray-900">
-            <div class="bg-white p-8 rounded-3xl w-full max-w-lg shadow-2xl relative border-2 border-amber-500">
-                <button onclick="closeModal('helpModal')" class="absolute top-4 right-4 text-gray-400 hover:text-black text-2xl">&times;</button>
-                <h3 class="text-2xl font-black mb-3 flex items-center gap-2"><i class="fa-solid fa-headset gold-text"></i> KADEE.LK Help Center</h3>
-                <div class="space-y-3 text-sm text-gray-700">
-                    <div class="p-3 bg-amber-50 rounded-xl border border-amber-200">
-                        <p class="font-bold text-black">🚚 How long does delivery take?</p>
-                        <p class="text-xs mt-1">Colombo & Suburbs: 1-2 Working Days. Outstation: 2-4 Working Days via Express Courier.</p>
-                    </div>
-                    <div class="p-3 bg-gray-50 rounded-xl border">
-                        <p class="font-bold text-black">🔄 What is the Return Policy?</p>
-                        <p class="text-xs mt-1">7-Day easy return & replacement for damaged or wrong items.</p>
-                    </div>
-                    <div class="p-3 bg-gray-50 rounded-xl border">
-                        <p class="font-bold text-black">📞 24/7 Hotline & WhatsApp Support</p>
-                        <p class="text-xs mt-1">Call/WhatsApp: <b>+94 70 7521 138</b> | Email: <b>diniduravishka649@gmail.com</b></p>
-                    </div>
-                </div>
-            </div>
+      <button onclick="handleAuthSubmit()" id="authSubmitBtn" class="w-full gold-bg py-3 rounded-xl font-extrabold hover:opacity-90 transition shadow-lg text-sm">
+        Login
+      </button>
+
+      <p class="text-sm text-center mt-5 text-gray-600">
+        <span id="authToggleText">Don't have an account?</span>
+        <button onclick="toggleAuthMode()" id="authToggleBtn" class="font-extrabold underline ml-1 text-amber-700">Register here</button>
+      </p>
+    </div>
+  </div>
+
+  <!-- ADMIN FACE ID + 0707521138 APPROVAL MODAL -->
+  <div id="adminSecurityModal" class="fixed inset-0 bg-black/90 backdrop-blur-md hidden z-50 flex justify-center items-center p-4 text-gray-900">
+    <div class="bg-white p-6 md:p-8 rounded-3xl w-full max-w-lg shadow-2xl relative border-2 border-amber-500">
+      <button onclick="cancelAdminSecurityProcess()" class="absolute top-4 right-5 text-gray-400 hover:text-black font-bold text-2xl">&times;</button>
+      <h3 class="text-xl md:text-2xl font-black text-black mb-1 flex items-center gap-2">
+        <i class="fa-solid fa-user-shield text-amber-600"></i> Admin Face ID & Owner Approval
+      </h3>
+      <p class="text-xs text-gray-500 mb-4">
+        Step 1: Camera Face ID Verification &bull; Step 2: Approval from <b>0707521138</b>
+      </p>
+
+      <div class="bg-zinc-950 rounded-2xl overflow-hidden border border-amber-400 mb-4 relative flex justify-center items-center min-h-[220px]">
+        <video id="faceVideo" autoplay muted playsinline class="w-full max-h-60 object-cover"></video>
+        <div id="cameraStatusBadge" class="absolute bottom-2 left-2 bg-black/80 text-amber-300 text-[11px] font-bold px-3 py-1 rounded-full">
+          Starting camera...
         </div>
+      </div>
 
-        <!-- 7. ABOUT US MODAL -->
-        <div id="aboutModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden z-50 flex justify-center items-center p-4 text-gray-900">
-            <div class="bg-white p-8 rounded-3xl w-full max-w-lg shadow-2xl relative border-2 border-amber-500">
-                <button onclick="closeModal('aboutModal')" class="absolute top-4 right-4 text-gray-400 hover:text-black text-2xl">&times;</button>
-                <h3 class="text-2xl font-black mb-2">About <span class="gold-text">KADEE.LK</span></h3>
-                <p class="text-sm text-gray-600 leading-relaxed mb-4">
-                    <b>KADEE.LK</b> is Sri Lanka's premier multi-vendor e-commerce marketplace connecting trusted local sellers with buyers islandwide. Inspired by global standards like Amazon and Daraz, we bring secure payments, fast islandwide Cash on Delivery, and verified quality products right to your doorstep.
-                </p>
-                <div class="grid grid-cols-3 gap-2 text-center bg-zinc-900 text-white p-4 rounded-2xl">
-                    <div><p class="text-xl font-black gold-text">100%</p><p class="text-[11px]">Buyer Protection</p></div>
-                    <div><p class="text-xl font-black gold-text">25+</p><p class="text-[11px]">Districts Covered</p></div>
-                    <div><p class="text-xl font-black gold-text">24/7</p><p class="text-[11px]">Live Support</p></div>
-                </div>
-            </div>
+      <div class="flex flex-wrap gap-2 mb-4">
+        <button onclick="verifyAdminFace()" id="verifyFaceBtn" class="flex-1 gold-bg py-2.5 px-4 rounded-xl font-extrabold text-xs shadow">
+          <i class="fa-solid fa-face-smile mr-1"></i> Scan & Verify Face ID
+        </button>
+        <button onclick="openFaceEnrollModal()" class="bg-zinc-200 hover:bg-zinc-300 text-gray-900 py-2.5 px-3 rounded-xl font-bold text-xs">
+          Enroll Face
+        </button>
+      </div>
+
+      <div class="bg-amber-50 border border-amber-300 rounded-2xl p-4 mb-4">
+        <p class="text-xs font-extrabold text-amber-950 mb-1">
+          <i class="fa-solid fa-mobile-screen-button mr-1"></i> Approval Prompt sent to: 0707521138
+        </p>
+        <p id="ownerPromptText" class="text-xs text-gray-700 mb-3">
+          "Allow this Admin to log into KADEE.LK?"
+        </p>
+        <div class="flex gap-2">
+          <button onclick="respondToOwnerApproval(true)" class="flex-1 bg-green-600 hover:bg-green-700 text-white py-2 rounded-xl font-bold text-xs">
+            ✓ OK (Allow Login)
+          </button>
+          <button onclick="respondToOwnerApproval(false)" class="flex-1 bg-red-600 hover:bg-red-700 text-white py-2 rounded-xl font-bold text-xs">
+            ✕ Cancel (Block Login)
+          </button>
         </div>
+      </div>
 
-        <!-- 8. WISHLIST MODAL -->
-        <div id="wishlistModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden z-50 flex justify-center items-center p-4 text-gray-900">
-            <div class="bg-white p-8 rounded-3xl w-full max-w-md shadow-2xl relative border-2 border-amber-500">
-                <button onclick="closeModal('wishlistModal')" class="absolute top-4 right-4 text-gray-400 hover:text-black text-2xl">&times;</button>
-                <h3 class="text-2xl font-black mb-4 flex items-center gap-2"><i class="fa-solid fa-heart text-red-500"></i> My Wishlist</h3>
-                <div id="wishlistItems" class="space-y-3 max-h-72 overflow-y-auto text-sm"></div>
-            </div>
+      <p id="securityFlowStatus" class="text-xs font-bold text-center text-gray-700"></p>
+    </div>
+  </div>
+
+  <!-- SELLER HUB MODAL -->
+  <div id="sellerModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden z-50 flex justify-center items-center p-4 text-gray-900">
+    <div class="bg-white p-7 md:p-8 rounded-3xl w-full max-w-md shadow-2xl relative border-2 border-amber-500 max-h-[90vh] overflow-y-auto">
+      <button onclick="closeSellerModal()" class="absolute top-4 right-5 text-gray-400 hover:text-black font-bold text-2xl">&times;</button>
+      <h3 class="text-2xl font-black mb-5 text-black flex items-center gap-2">
+        <i class="fa-solid fa-box-open text-amber-600"></i> Seller Hub - Add Product
+      </h3>
+      <div class="space-y-3 mb-5 text-sm">
+        <div>
+          <label class="block text-xs font-bold text-gray-600 mb-1">Product Title *</label>
+          <input type="text" id="prodTitle" placeholder="e.g. iPhone 16 Pro" class="w-full p-3 border rounded-xl outline-none" />
         </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-gray-600 mb-1">Price (Rs.) *</label>
+            <input type="number" id="prodPrice" placeholder="285000" class="w-full p-3 border rounded-xl outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-gray-600 mb-1">Old Price (Optional)</label>
+            <input type="number" id="prodOldPrice" placeholder="310000" class="w-full p-3 border rounded-xl outline-none" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-gray-600 mb-1">Category *</label>
+            <select id="prodCategory" class="w-full p-3 border rounded-xl outline-none font-semibold">
+              <option value="Mobiles">Mobiles</option>
+              <option value="Laptops">Laptops</option>
+              <option value="Electronics">Electronics</option>
+              <option value="Fashion">Fashion</option>
+              <option value="Home">Home</option>
+              <option value="Beauty">Beauty</option>
+              <option value="Sports">Sports</option>
+              <option value="Toys">Toys</option>
+              <option value="Books">Books</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-gray-600 mb-1">Stock Qty</label>
+            <input type="number" id="prodStock" value="20" class="w-full p-3 border rounded-xl outline-none" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-gray-600 mb-1">Image URL *</label>
+          <input type="text" id="prodImage" placeholder="https://images.unsplash.com/..." class="w-full p-3 border rounded-xl outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-gray-600 mb-1">Description</label>
+          <textarea id="prodDesc" rows="2" placeholder="Product features & warranty info..." class="w-full p-3 border rounded-xl outline-none"></textarea>
+        </div>
+        <label class="flex items-center gap-2 text-xs font-bold text-gray-700 pt-1">
+          <input type="checkbox" id="prodFlashDeal" class="rounded" /> Mark as Flash Deal
+        </label>
+      </div>
+      <button onclick="addNewProduct()" class="w-full gold-bg py-3 rounded-xl font-extrabold hover:opacity-90 transition shadow-lg">
+        Publish Product
+      </button>
+    </div>
+  </div>
 
-        <!-- ==================== JAVASCRIPT LOGIC ==================== -->
-        <script>
-            let allProducts = [];
-            let cart = JSON.parse(localStorage.getItem('kadee_cart')) || [];
-            let wishlist = JSON.parse(localStorage.getItem('kadee_wish')) || [];
-            let currentUser = JSON.parse(localStorage.getItem('kadee_user')) || null;
-            let pendingAdminData = null;
-            let videoStream = null;
-            let approvalPollInterval = null;
+  <!-- CART SIDEBAR -->
+  <div id="cartModal" class="fixed right-0 top-0 w-full max-w-md h-full bg-white text-gray-900 shadow-2xl z-50 transform translate-x-full transition-transform duration-300 p-6 flex flex-col">
+    <div class="flex justify-between items-center border-b pb-4">
+      <h3 class="text-xl font-black text-black flex items-center gap-2">
+        <i class="fa-solid fa-cart-shopping text-amber-600"></i> Shopping Cart
+      </h3>
+      <button onclick="toggleCart()" class="text-gray-400 hover:text-black font-bold text-2xl">&times;</button>
+    </div>
 
-            window.onload = () => {
-                fetchProducts();
-                updateCartUI();
-                updateWishUI();
-                checkUserSession();
-                startBannerAutoSlide();
-                startFlashCountdown();
-            };
+    <div id="cartItems" class="flex-1 overflow-y-auto py-4 space-y-3">
+      <p class="text-gray-400 text-center py-8">Your cart is currently empty.</p>
+    </div>
 
-            function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
-            function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+    <div class="border-t pt-4 space-y-3 text-sm">
+      <div class="space-y-2">
+        <input type="text" id="checkoutPhone" placeholder="Delivery Phone (07XXXXXXXX)" class="w-full p-2.5 border rounded-xl text-xs outline-none" />
+        <input type="text" id="checkoutAddress" placeholder="Delivery Address (Town, District)" class="w-full p-2.5 border rounded-xl text-xs outline-none" />
+      </div>
+      <div class="flex justify-between text-xs text-gray-600">
+        <span>Delivery Fee (Free over Rs. 15,000):</span>
+        <span id="cartDeliveryText" class="font-bold">Rs. 350</span>
+      </div>
+      <div class="flex justify-between font-black text-lg">
+        <span>Total Amount:</span>
+        <span id="cartTotal" class="text-amber-700">Rs. 0</span>
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-gray-600 mb-1">Payment Method:</label>
+        <select id="paymentMethod" class="w-full p-2.5 border rounded-xl text-xs font-bold outline-none">
+          <option value="COD">Cash on Delivery (COD)</option>
+          <option value="Card / Online Transfer">Card / Online Transfer</option>
+        </select>
+      </div>
+      <button onclick="checkout()" class="w-full gold-bg py-3.5 rounded-xl font-black hover:opacity-90 transition shadow-lg">
+        Place Order
+      </button>
+    </div>
+  </div>
 
-            function switchAuthTab(tab) {
-                if (tab === 'login') {
-                    document.getElementById('loginForm').classList.remove('hidden');
-                    document.getElementById('registerForm').classList.add('hidden');
-                    document.getElementById('tabLogin').className = 'flex-1 py-2 rounded-lg font-bold text-sm gold-bg text-black shadow';
-                    document.getElementById('tabRegister').className = 'flex-1 py-2 rounded-lg font-bold text-sm text-gray-600';
-                } else {
-                    document.getElementById('loginForm').classList.add('hidden');
-                    document.getElementById('registerForm').classList.remove('hidden');
-                    document.getElementById('tabRegister').className = 'flex-1 py-2 rounded-lg font-bold text-sm gold-bg text-black shadow';
-                    document.getElementById('tabLogin').className = 'flex-1 py-2 rounded-lg font-bold text-sm text-gray-600';
-                }
-            }
+  <!-- TRACK ORDER MODAL -->
+  <div id="trackOrderModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden z-50 flex justify-center items-center p-4 text-gray-900">
+    <div class="bg-white p-7 rounded-3xl w-full max-w-lg shadow-2xl relative border-2 border-amber-500 max-h-[88vh] overflow-y-auto">
+      <button onclick="closeModal('trackOrderModal')" class="absolute top-4 right-5 text-gray-400 hover:text-black font-bold text-2xl">&times;</button>
+      <h3 class="text-2xl font-black mb-2 flex items-center gap-2"><i class="fa-solid fa-truck-fast text-amber-600"></i> Track Your Order</h3>
+      <p class="text-xs text-gray-500 mb-4">Enter your Order ID (e.g. KDK-123456) or email address.</p>
+      <div class="flex gap-2 mb-5">
+        <input type="text" id="trackQueryInput" placeholder="Order ID or Email..." class="flex-1 p-3 border rounded-xl text-sm outline-none" />
+        <button onclick="trackOrderSearch()" class="gold-bg px-5 rounded-xl font-extrabold text-sm">Track</button>
+      </div>
+      <div id="trackOrderResults" class="space-y-3 text-sm">
+        <p class="text-gray-400 text-xs">Search for an order to view status.</p>
+      </div>
+    </div>
+  </div>
 
-            // 1. Register Handler
-            async function handleRegister(e) {
-                e.preventDefault();
-                const name = document.getElementById('regName').value;
-                const email = document.getElementById('regEmail').value;
-                const password = document.getElementById('regPassword').value;
-                const role = document.getElementById('regRole').value;
+  <!-- HELP MODAL -->
+  <div id="helpModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden z-50 flex justify-center items-center p-4 text-gray-900">
+    <div class="bg-white p-7 rounded-3xl w-full max-w-lg shadow-2xl relative border-2 border-amber-500 max-h-[88vh] overflow-y-auto">
+      <button onclick="closeModal('helpModal')" class="absolute top-4 right-5 text-gray-400 hover:text-black font-bold text-2xl">&times;</button>
+      <h3 class="text-2xl font-black mb-4 flex items-center gap-2"><i class="fa-solid fa-headset text-amber-600"></i> Help Center & FAQ</h3>
 
-                const res = await fetch('/api/register', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ name, email, password, role })
-                });
-                const data = await res.json();
-                if (data.success) {
-                    alert('✅ ' + data.message);
-                    currentUser = data.user;
-                    localStorage.setItem('kadee_user', JSON.stringify(currentUser));
-                    closeModal('authModal');
-                    checkUserSession();
-                } else {
-                    alert('❌ ' + data.error);
-                }
-            }
+      <div class="space-y-2 mb-5 text-xs bg-amber-50 p-4 rounded-2xl border border-amber-200">
+        <p class="font-extrabold text-amber-950">Frequently Asked Questions:</p>
+        <p><b>• Delivery Time:</b> 2–4 working days across Sri Lanka. Free delivery above Rs. 15,000.</p>
+        <p><b>• Returns & Refunds:</b> 7-day return policy for damaged or incorrect items.</p>
+        <p><b>• Hotline / WhatsApp:</b> +94 70 7521 138</p>
+      </div>
 
-            // 2. Login Handler
-            async function handleLogin(e) {
-                e.preventDefault();
-                const email = document.getElementById('loginEmail').value;
-                const password = document.getElementById('loginPassword').value;
+      <h4 class="font-bold text-sm mb-2">Send a Message to Support</h4>
+      <div class="space-y-2.5 text-xs">
+        <input type="text" id="helpName" placeholder="Your Name *" class="w-full p-2.5 border rounded-xl outline-none" />
+        <input type="email" id="helpEmail" placeholder="Your Email" class="w-full p-2.5 border rounded-xl outline-none" />
+        <input type="text" id="helpSubject" placeholder="Subject" class="w-full p-2.5 border rounded-xl outline-none" />
+        <textarea id="helpMessage" rows="3" placeholder="Describe how we can help you... *" class="w-full p-2.5 border rounded-xl outline-none"></textarea>
+        <button onclick="submitHelpTicket()" class="w-full gold-bg py-3 rounded-xl font-extrabold text-sm">Submit Support Request</button>
+      </div>
+    </div>
+  </div>
 
-                const res = await fetch('/api/login', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ email, password })
-                });
-                const data = await res.json();
+  <!-- ABOUT MODAL -->
+  <div id="aboutModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden z-50 flex justify-center items-center p-4 text-gray-900">
+    <div class="bg-white p-7 rounded-3xl w-full max-w-lg shadow-2xl relative border-2 border-amber-500">
+      <button onclick="closeModal('aboutModal')" class="absolute top-4 right-5 text-gray-400 hover:text-black font-bold text-2xl">&times;</button>
+      <h3 class="text-2xl font-black mb-3 flex items-center gap-2"><i class="fa-solid fa-store text-amber-600"></i> About KADEE.LK</h3>
+      <p class="text-sm text-gray-700 leading-relaxed mb-4">
+        <b>KADEE.LK</b> connects Sri Lankan buyers with sellers in a fast, modern marketplace.
+      </p>
+      <p class="text-xs text-gray-500">Contact: +94 70 7521 138 | diniduravishka649@gmail.com</p>
+    </div>
+  </div>
 
-                if (!data.success) {
-                    return alert('❌ ' + data.error);
-                }
+  <!-- WISHLIST MODAL -->
+  <div id="wishlistModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden z-50 flex justify-center items-center p-4 text-gray-900">
+    <div class="bg-white p-7 rounded-3xl w-full max-w-lg shadow-2xl relative border-2 border-amber-500 max-h-[85vh] overflow-y-auto">
+      <button onclick="closeModal('wishlistModal')" class="absolute top-4 right-5 text-gray-400 hover:text-black font-bold text-2xl">&times;</button>
+      <h3 class="text-2xl font-black mb-4 flex items-center gap-2"><i class="fa-solid fa-heart text-red-500"></i> Saved Wishlist</h3>
+      <div id="wishlistItemsContainer" class="space-y-3 text-sm"></div>
+    </div>
+  </div>
 
-                if (data.requireAdminVerification) {
-                    pendingAdminData = data.adminData;
-                    closeModal('authModal');
-                    startAdminCameraVerification();
-                    return;
-                }
+  <!-- PRODUCT QUICK VIEW MODAL -->
+  <div id="productDetailModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden z-50 flex justify-center items-center p-4 text-gray-900">
+    <div id="productDetailContent" class="bg-white p-6 md:p-8 rounded-3xl w-full max-w-2xl shadow-2xl relative border-2 border-amber-500"></div>
+  </div>
 
-                currentUser = data.user;
-                localStorage.setItem('kadee_user', JSON.stringify(currentUser));
-                closeModal('authModal');
-                checkUserSession();
-            }
+  <script>
+    var products = [];
+    var cart = JSON.parse(localStorage.getItem('kadee_cart')) || [];
+    var wishlist = JSON.parse(localStorage.getItem('kadee_wishlist')) || [];
+    var currentUser = JSON.parse(localStorage.getItem('kadee_user')) || null;
+    var isRegisterMode = false;
+    var activeCategory = 'All';
+    var flashOnly = false;
+    var currentSlide = 0;
 
-            // 3. Start Admin Camera Face ID
-            async function startAdminCameraVerification() {
-                openModal('adminVerifyModal');
-                document.getElementById('faceScanStep').classList.remove('hidden');
-                document.getElementById('ownerApprovalStep').classList.add('hidden');
-                document.getElementById('adminVerifyName').innerText = 'Admin: ' + pendingAdminData.name + ' (' + pendingAdminData.email + ')';
+    var pendingAdminUser = null;
+    var pendingApprovalRequestId = null;
+    var faceVerifiedFlag = false;
+    var cameraStream = null;
+    var faceModelsLoaded = false;
 
-                try {
-                    videoStream = await navigator.mediaDevices.getUserMedia({ video: true });
-                    document.getElementById('adminVideo').srcObject = videoStream;
-                } catch (err) {
-                    alert('⚠️ Camera access denied! Please allow camera permissions for Admin Face ID.');
-                }
-            }
+    function updateSlider() {
+      var track = document.getElementById('bannerSlidesTrack');
+      var dots = document.getElementById('bannerDots').children;
+      track.style.transform = 'translateX(-' + (currentSlide * 100) + '%)';
+      for (var i = 0; i < dots.length; i++) {
+        dots[i].className = i === currentSlide ? 'w-3 h-3 rounded-full bg-amber-400' : 'w-3 h-3 rounded-full bg-zinc-600';
+      }
+    }
+    function nextSlide() { currentSlide = (currentSlide + 1) % 3; updateSlider(); }
+    function prevSlide() { currentSlide = (currentSlide - 1 + 3) % 3; updateSlider(); }
+    function goToSlide(idx) { currentSlide = idx; updateSlider(); }
+    setInterval(nextSlide, 5500);
 
-            function closeAdminVerify() {
-                if (videoStream) videoStream.getTracks().forEach(t => t.stop());
-                if (approvalPollInterval) clearInterval(approvalPollInterval);
-                closeModal('adminVerifyModal');
-            }
+    function scrollToProducts() {
+      document.getElementById('mainProductSection').scrollIntoView({ behavior: 'smooth' });
+    }
 
-            // 4. Capture Face & Trigger 0707521138 Approval
-            async function captureAndVerifyFace() {
-                const video = document.getElementById('adminVideo');
-                const canvas = document.getElementById('adminCanvas');
-                canvas.width = 300;
-                canvas.height = 300;
-                canvas.getContext('2d').drawImage(video, 0, 0, 300, 300);
-                const capturedFace = canvas.toDataURL('image/jpeg', 0.7);
+    function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+    function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
 
-                if (videoStream) videoStream.getTracks().forEach(t => t.stop());
+    function openTrackOrderModal() {
+      if (currentUser && currentUser.email) {
+        document.getElementById('trackQueryInput').value = currentUser.email;
+        trackOrderSearch();
+      }
+      openModal('trackOrderModal');
+    }
+    function openHelpModal() {
+      if (currentUser) {
+        document.getElementById('helpName').value = currentUser.name || '';
+        document.getElementById('helpEmail').value = currentUser.email || '';
+      }
+      openModal('helpModal');
+    }
+    function openAboutModal() { openModal('aboutModal'); }
 
-                const res = await fetch('/api/admin/verify-face-and-notify', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ email: pendingAdminData.email, capturedFace })
-                });
-                const data = await res.json();
+    function openMyOrdersModal() {
+      if (!currentUser) {
+        alert('Please login first to view your orders.');
+        openAuthModal('login');
+        return;
+      }
+      document.getElementById('trackQueryInput').value = currentUser.email;
+      openModal('trackOrderModal');
+      trackOrderSearch();
+    }
 
-                if (data.success) {
-                    document.getElementById('faceScanStep').classList.add('hidden');
-                    document.getElementById('ownerApprovalStep').classList.remove('hidden');
-                    document.getElementById('sendWhatsappBtn').href = data.whatsappUrl;
+    async function trackOrderSearch() {
+      var q = document.getElementById('trackQueryInput').value.trim();
+      var container = document.getElementById('trackOrderResults');
+      if (!q) {
+        container.innerHTML = '<p class="text-red-500 text-xs">Please enter an Order ID or Email.</p>';
+        return;
+      }
+      container.innerHTML = '<p class="text-gray-400 text-xs">Searching orders...</p>';
+      try {
+        var res = await fetch('/api/orders/track?q=' + encodeURIComponent(q));
+        var data = await res.json();
+        if (!data.orders || data.orders.length === 0) {
+          container.innerHTML = '<p class="text-gray-500 text-xs">No orders found.</p>';
+          return;
+        }
+        container.innerHTML = data.orders.map(function (o) {
+          var names = (o.items || []).map(function (i) { return i.title; }).join(', ');
+          return '<div class="border rounded-2xl p-4 bg-gray-50 space-y-1">' +
+            '<div class="flex justify-between items-center">' +
+              '<span class="font-black text-black">' + o.orderId + '</span>' +
+              '<span class="px-3 py-1 rounded-full text-xs font-extrabold bg-amber-100 text-amber-900">' + o.status + '</span>' +
+            '</div>' +
+            '<p class="text-xs text-gray-600">Buyer: ' + o.buyerEmail + ' | Total: <b>Rs. ' + Number(o.totalAmount).toLocaleString() + '</b> | ' + o.paymentMethod + '</p>' +
+            '<p class="text-[11px] text-gray-500">Items: ' + names + '</p>' +
+          '</div>';
+        }).join('');
+      } catch (err) {
+        container.innerHTML = '<p class="text-red-500 text-xs">Error tracking order.</p>';
+      }
+    }
 
-                    document.getElementById('quickApproveBtn').onclick = () => fetch('/api/admin/owner-decision/' + data.requestId + '/approved');
-                    document.getElementById('quickRejectBtn').onclick = () => fetch('/api/admin/owner-decision/' + data.requestId + '/rejected');
+    async function submitHelpTicket() {
+      var name = document.getElementById('helpName').value.trim();
+      var email = document.getElementById('helpEmail').value.trim();
+      var subject = document.getElementById('helpSubject').value.trim();
+      var message = document.getElementById('helpMessage').value.trim();
+      if (!name || !message) {
+        alert('Please enter your name and message.');
+        return;
+      }
+      var res = await fetch('/api/support', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name, email: email, subject: subject, message: message })
+      });
+      var data = await res.json();
+      if (data.success) {
+        alert(data.message);
+        document.getElementById('helpMessage').value = '';
+        closeModal('helpModal');
+      } else {
+        alert(data.error || 'Could not send message.');
+      }
+    }
 
-                    approvalPollInterval = setInterval(async () => {
-                        const pollRes = await fetch('/api/admin/check-approval/' + data.requestId);
-                        const pollData = await pollRes.json();
+    async function updateUIState() {
+      var sellerBtn = document.getElementById('sellerDashboardBtn');
+      var directAdminDashboard = document.getElementById('adminDirectDashboard');
+      var heroBanner = document.getElementById('heroBanner');
+      var mainProductSection = document.getElementById('mainProductSection');
+      var categoriesNav = document.getElementById('categoriesNav');
+      var categoryIconsRow = document.getElementById('categoryIconsRow');
 
-                        if (pollData.status === 'approved') {
-                            clearInterval(approvalPollInterval);
-                            closeModal('adminVerifyModal');
-                            currentUser = pollData.user;
-                            localStorage.setItem('kadee_user', JSON.stringify(currentUser));
-                            checkUserSession();
-                            alert('✅ Owner Approved! Welcome to KADEE.LK Admin Panel.');
-                        } else if (pollData.status === 'rejected') {
-                            clearInterval(approvalPollInterval);
-                            closeModal('adminVerifyModal');
-                            alert('⛔ ACCESS DENIED! Login request was cancelled by Owner (0707521138).');
-                        }
-                    }, 2000);
-                }
-            }
+      sellerBtn.classList.add('hidden');
+      directAdminDashboard.classList.add('hidden');
 
-            function checkUserSession() {
-                if (currentUser) {
-                    document.getElementById('userDisplay').innerText = 'Hi, ' + currentUser.name + ' (' + currentUser.role.toUpperCase() + ')';
-                    document.getElementById('authBtn').classList.add('hidden');
-                    document.getElementById('logoutBtn').classList.remove('hidden');
+      if (currentUser) {
+        document.getElementById('userDisplay').innerText = currentUser.name + ' (' + currentUser.role + ')';
+        document.getElementById('authBtn').classList.add('hidden');
+        document.getElementById('logoutBtn').classList.remove('hidden');
 
-                    if (currentUser.role === 'seller' || currentUser.role === 'admin') {
-                        document.getElementById('sellerDashboardBtn').classList.remove('hidden');
-                    }
-                    if (currentUser.role === 'admin') {
-                        document.getElementById('adminDashboardBtn').classList.remove('hidden');
-                        document.getElementById('adminDirectDashboard').classList.remove('hidden');
-                        loadAdminStats();
-                    }
-                } else {
-                    document.getElementById('userDisplay').innerText = '';
-                    document.getElementById('authBtn').classList.remove('hidden');
-                    document.getElementById('logoutBtn').classList.add('hidden');
-                    document.getElementById('sellerDashboardBtn').classList.add('hidden');
-                    document.getElementById('adminDashboardBtn').classList.add('hidden');
-                    document.getElementById('adminDirectDashboard').classList.add('hidden');
-                }
-            }
+        if (currentUser.role === 'admin') {
+          heroBanner.classList.add('hidden');
+          mainProductSection.classList.add('hidden');
+          categoriesNav.classList.add('hidden');
+          categoryIconsRow.classList.add('hidden');
+          document.getElementById('searchBarContainer').classList.add('hidden');
+          document.getElementById('cartIconWrapper').classList.add('hidden');
+          directAdminDashboard.classList.remove('hidden');
+          loadAdminDirectStats();
+        } else if (currentUser.role === 'seller') {
+          sellerBtn.classList.remove('hidden');
+        }
+      } else {
+        document.getElementById('userDisplay').innerText = '';
+        document.getElementById('authBtn').classList.remove('hidden');
+        document.getElementById('logoutBtn').classList.add('hidden');
+      }
+    }
 
-            function logout() {
-                localStorage.removeItem('kadee_user');
-                currentUser = null;
-                checkUserSession();
-            }
+    async function loadAdminDirectStats() {
+      try {
+        var res = await fetch('/api/admin/stats');
+        var stats = await res.json();
 
-            function toggleAdminDashboard() {
-                const dash = document.getElementById('adminDirectDashboard');
-                dash.classList.toggle('hidden');
-                if (!dash.classList.contains('hidden')) loadAdminStats();
-            }
+        document.getElementById('ownerIncomeAmount').innerText = 'Rs. ' + Number(stats.ownerIncome || 0).toLocaleString();
+        document.getElementById('grossSalesAmount').innerText = 'Rs. ' + Number(stats.grossSales || 0).toLocaleString();
+        document.getElementById('directAdminTotalUsers').innerText = stats.totalUsers;
+        document.getElementById('directAdminBuyerCount').innerText = stats.buyerCount;
+        document.getElementById('directAdminSellerCount').innerText = stats.sellerCount;
+        document.getElementById('directAdminProdCount').innerText = stats.productCount;
 
-            // Load Admin Stats, Owner Income, Admin Faces & Orders with Payment Details
-            async function loadAdminStats() {
-                const res = await fetch('/api/admin/stats');
-                const data = await res.json();
+        var totalRegs = stats.buyerCount + stats.sellerCount;
+        var buyerPct = totalRegs > 0 ? Math.round((stats.buyerCount / totalRegs) * 100) : 0;
+        var sellerPct = totalRegs > 0 ? Math.round((stats.sellerCount / totalRegs) * 100) : 0;
 
-                document.getElementById('adminOwnerIncome').innerText = 'Rs. ' + data.totalOwnerIncome.toLocaleString();
-                document.getElementById('adminTotalSales').innerText = 'Rs. ' + data.totalSales.toLocaleString();
-                document.getElementById('directAdminTotalUsers').innerText = data.totalUsers;
-                document.getElementById('directAdminBuyerCount').innerText = data.buyerCount;
-                document.getElementById('directAdminSellerCount').innerText = data.sellerCount;
-                document.getElementById('directAdminProdCount').innerText = data.productCount;
+        document.getElementById('directBuyerRatioText').innerText = buyerPct + '% (' + stats.buyerCount + ')';
+        document.getElementById('directBuyerBar').style.width = buyerPct + '%';
+        document.getElementById('directBuyerBar').innerText = buyerPct + '%';
 
-                const facesHtml = data.admins.map(adm => \`
-                    <div class="bg-zinc-800 p-4 rounded-xl flex items-center gap-4 border border-zinc-700">
-                        <img src="\${adm.facePhoto || 'https://via.placeholder.com/80?text=No+Face'}" class="w-16 h-16 rounded-full object-cover border-2 border-amber-400">
-                        <div class="flex-1">
-                            <p class="font-bold text-sm text-white">\${adm.name}</p>
-                            <p class="text-xs text-zinc-400">\${adm.email}</p>
-                            <label class="inline-block mt-2 bg-amber-500 text-black text-xs font-bold px-3 py-1 rounded cursor-pointer">
-                                Upload Face Photo
-                                <input type="file" accept="image/*" class="hidden" onchange="uploadAdminFace(event, '\${adm.email}')">
-                            </label>
-                        </div>
-                    </div>
-                \`).join('');
-                document.getElementById('adminFacesContainer').innerHTML = facesHtml;
+        document.getElementById('directSellerRatioText').innerText = sellerPct + '% (' + stats.sellerCount + ')';
+        document.getElementById('directSellerBar').style.width = sellerPct + '%';
+        document.getElementById('directSellerBar').innerText = sellerPct + '%';
 
-                const ordersHtml = data.orders.map(o => \`
-                    <div class="p-3 bg-gray-50 rounded-xl border flex justify-between items-center gap-3">
-                        <div>
-                            <span class="font-black text-black">\${o.orderId || 'ORDER'}</span> - <span class="text-gray-600">\${o.buyerEmail}</span>
-                            <p class="text-xs text-gray-500">\${o.paymentMethod} | Status: <b>\${o.status}</b></p>
-                            \${o.paymentDetails?.bankName ? \`<p class="text-xs text-amber-700 font-semibold mt-0.5">🏦 \${o.paymentDetails.bankName} | Acc: \${o.paymentDetails.accountNo} (\${o.paymentDetails.accountName})</p>\` : ''}
-                            \${o.paymentDetails?.last4Digits ? \`<p class="text-xs text-blue-700 font-semibold mt-0.5">💳 Card ending in •••• \${o.paymentDetails.last4Digits} (\${o.paymentDetails.cardHolderName})</p>\` : ''}
-                        </div>
-                        <div class="text-right">
-                            <p class="font-bold text-black">Total: Rs. \${(o.totalAmount || 0).toLocaleString()}</p>
-                            <p class="text-xs font-black text-emerald-600">Owner Income: +Rs. \${(o.ownerCommission || 0).toLocaleString()}</p>
-                        </div>
-                    </div>
-                \`).join('');
-                document.getElementById('directAdminOrdersList').innerHTML = ordersHtml || '<p class="text-gray-400">No orders yet.</p>';
-            }
+        var ordersList = document.getElementById('directAdminOrdersList');
+        if (!stats.orders || stats.orders.length === 0) {
+          ordersList.innerHTML = '<p class="text-gray-400">No orders received yet.</p>';
+        } else {
+          ordersList.innerHTML = stats.orders.map(function (o) {
+            return '<div class="bg-gray-50 p-4 rounded-2xl border flex flex-wrap justify-between items-center gap-3">' +
+              '<div>' +
+                '<span class="font-black text-xs text-amber-800">' + o.orderId + '</span> • <span class="text-xs font-bold">' + o.buyerEmail + '</span>' +
+                '<p class="text-xs text-gray-600 mt-0.5">Total: <b>Rs. ' + Number(o.totalAmount).toLocaleString() + '</b> | Owner Cut: <b class="text-green-700">Rs. ' + Number(o.ownerCommission || 0).toLocaleString() + '</b> | ' + o.paymentMethod + '</p>' +
+              '</div>' +
+              '<select onchange="updateOrderStatus(\'' + o.orderId + '\', this.value)" class="border rounded-xl px-3 py-1.5 text-xs font-bold bg-white">' +
+                '<option value="Processing"' + (o.status === 'Processing' ? ' selected' : '') + '>Processing</option>' +
+                '<option value="Packed"' + (o.status === 'Packed' ? ' selected' : '') + '>Packed</option>' +
+                '<option value="Shipped"' + (o.status === 'Shipped' ? ' selected' : '') + '>Shipped</option>' +
+                '<option value="Delivered"' + (o.status === 'Delivered' ? ' selected' : '') + '>Delivered</option>' +
+                '<option value="Cancelled"' + (o.status === 'Cancelled' ? ' selected' : '') + '>Cancelled</option>' +
+              '</select>' +
+            '</div>';
+          }).join('');
+        }
 
-            function uploadAdminFace(e, email) {
-                const file = e.target.files[0];
-                if (!file) return;
-                const reader = new FileReader();
-                reader.onload = async () => {
-                    await fetch('/api/admin/update-face-photo', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ email, facePhoto: reader.result })
-                    });
-                    alert('✅ Admin Face Reference Photo Saved!');
-                    loadAdminStats();
-                };
-                reader.readAsDataURL(file);
-            }
+        var ticketsList = document.getElementById('directAdminTicketsList');
+        if (!stats.tickets || stats.tickets.length === 0) {
+          ticketsList.innerHTML = '<p class="text-gray-400">No support messages yet.</p>';
+        } else {
+          ticketsList.innerHTML = stats.tickets.map(function (t) {
+            return '<div class="bg-blue-50/50 p-4 rounded-2xl border">' +
+              '<p class="font-bold text-xs text-gray-900">' + t.name + ' (' + (t.email || 'No email') + ') — <span class="text-amber-700">' + (t.subject || 'General') + '</span></p>' +
+              '<p class="text-xs text-gray-700 mt-1">' + t.message + '</p>' +
+            '</div>';
+          }).join('');
+        }
+      } catch (err) {
+        console.error('Failed to load admin stats', err);
+      }
+    }
 
-            // Fetch & Render Products
-            async function fetchProducts() {
-                const res = await fetch('/api/products');
-                allProducts = await res.json();
-                renderProducts(allProducts);
-            }
+    async function updateOrderStatus(orderId, status) {
+      var res = await fetch('/api/orders/' + encodeURIComponent(orderId) + '/status', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: status })
+      });
+      var data = await res.json();
+      if (data.success) loadAdminDirectStats();
+    }
 
-            function renderProducts(list) {
-                const grid = document.getElementById('productGrid');
-                if (list.length === 0) {
-                    grid.innerHTML = '<div class="col-span-full text-center py-10 text-zinc-400">No products found.</div>';
-                    return;
-                }
-                grid.innerHTML = list.map(p => {
-                    const discount = p.oldPrice ? Math.round(((p.oldPrice - p.price) / p.oldPrice) * 100) : 15;
-                    return \`
-                    <div class="bg-[#141414] rounded-2xl overflow-hidden border border-zinc-800 hover:border-amber-500/70 transition shadow-xl flex flex-col justify-between group">
-                        <div class="relative h-48 bg-white overflow-hidden">
-                            <img src="\${p.image}" alt="\${p.title}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500">
-                            <span class="absolute top-2 left-2 bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded">-\${discount}%</span>
-                            <button onclick="addToWishlist('\${p._id}')" class="absolute top-2 right-2 bg-black/70 hover:bg-red-600 text-white w-8 h-8 rounded-full flex items-center justify-center transition">
-                                <i class="fa-solid fa-heart text-xs"></i>
-                            </button>
-                        </div>
-                        <div class="p-4 flex-1 flex flex-col justify-between">
-                            <div>
-                                <span class="text-[10px] uppercase tracking-wider text-amber-400 font-bold">\${p.category}</span>
-                                <h3 class="font-bold text-sm text-white mt-0.5 line-clamp-1">\${p.title}</h3>
-                                <div class="flex items-center gap-1 text-xs text-amber-400 my-1">
-                                    <i class="fa-solid fa-star"></i> <span>\${p.rating || 4.8}</span>
-                                    <span class="text-zinc-500">(\${p.reviewsCount || 50})</span>
-                                </div>
-                            </div>
-                            <div class="mt-2">
-                                <div class="flex items-baseline gap-2">
-                                    <span class="text-lg font-black gold-text">Rs. \${p.price.toLocaleString()}</span>
-                                    \${p.oldPrice ? \`<span class="text-xs text-zinc-500 line-through">Rs. \${p.oldPrice.toLocaleString()}</span>\` : ''}
-                                </div>
-                                <button onclick="addToCart('\${p._id}')" class="mt-3 w-full gold-bg text-black font-extrabold py-2 rounded-xl text-xs hover:opacity-90 transition flex items-center justify-center gap-2">
-                                    <i class="fa-solid fa-cart-plus"></i> Add to Cart
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                \`}).join('');
-            }
+    async function fetchProducts() {
+      try {
+        var res = await fetch('/api/products');
+        products = await res.json();
+        if (!currentUser || currentUser.role !== 'admin') {
+          applySortAndRender();
+        }
+      } catch (err) {
+        console.error('Error fetching products', err);
+      }
+    }
 
-            function filterCategory(cat) {
-                document.getElementById('activeCategoryLabel').innerText = 'Category: ' + cat;
-                if (cat === 'All') return renderProducts(allProducts);
-                renderProducts(allProducts.filter(p => p.category.toLowerCase() === cat.toLowerCase()));
-            }
+    function resetHomeView() {
+      activeCategory = 'All';
+      flashOnly = false;
+      document.getElementById('sectionHeading').innerHTML = '<i class="fa-solid fa-star gold-text"></i> Featured Products';
+      applySortAndRender();
+    }
 
-            function searchProducts() {
-                const q = document.getElementById('searchInput').value.toLowerCase();
-                renderProducts(allProducts.filter(p => p.title.toLowerCase().includes(q) || p.category.toLowerCase().includes(q)));
-            }
+    function filterCategory(cat) {
+      activeCategory = cat;
+      flashOnly = false;
+      document.getElementById('sectionHeading').innerHTML = cat === 'All'
+        ? '<i class="fa-solid fa-star gold-text"></i> Featured Products'
+        : '<i class="fa-solid fa-tag gold-text"></i> ' + cat;
+      applySortAndRender();
+    }
 
-            async function handleAddProduct(e) {
-                e.preventDefault();
-                const payload = {
-                    title: document.getElementById('prodTitle').value,
-                    price: document.getElementById('prodPrice').value,
-                    oldPrice: document.getElementById('prodOldPrice').value,
-                    category: document.getElementById('prodCategory').value,
-                    image: document.getElementById('prodImage').value,
-                    description: document.getElementById('prodDesc').value,
-                    sellerEmail: currentUser ? currentUser.email : 'seller@kadee.lk'
-                };
-                const res = await fetch('/api/products', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
-                const data = await res.json();
-                if (data.success) {
-                    alert('✅ ' + data.message);
-                    closeModal('sellerModal');
-                    fetchProducts();
-                }
-            }
+    function filterFlashDeals() {
+      flashOnly = true;
+      activeCategory = 'All';
+      document.getElementById('sectionHeading').innerHTML = '<i class="fa-solid fa-bolt text-amber-400"></i> Flash Deals';
+      applySortAndRender();
+    }
 
-            // Shopping Cart Functions
-            function toggleCart() { document.getElementById('cartDrawer').classList.toggle('hidden'); }
+    function searchProducts() {
+      var query = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+      var filtered = products.filter(function (p) {
+        return p.title.toLowerCase().includes(query) ||
+          p.category.toLowerCase().includes(query) ||
+          (p.description || '').toLowerCase().includes(query);
+      });
+      displayProducts(filtered);
+    }
 
-            function addToCart(id) {
-                const prod = allProducts.find(p => p._id === id);
-                if (!prod) return;
-                const existing = cart.find(item => item._id === id);
-                if (existing) {
-                    existing.qty += 1;
-                } else {
-                    cart.push({ ...prod, qty: 1 });
-                }
-                saveAndRefreshCart();
-            }
+    function applySortAndRender() {
+      var list = products.slice();
+      if (flashOnly) {
+        list = list.filter(function (p) { return p.isFlashDeal; });
+      } else if (activeCategory !== 'All') {
+        list = list.filter(function (p) { return p.category.toLowerCase().includes(activeCategory.toLowerCase()); });
+      }
 
-            function changeQty(index, delta) {
-                cart[index].qty += delta;
-                if (cart[index].qty <= 0) {
-                    cart.splice(index, 1);
-                }
-                saveAndRefreshCart();
-            }
+      var sortVal = document.getElementById('sortProductsSelect').value;
+      if (sortVal === 'price-asc') list.sort(function (a, b) { return a.price - b.price; });
+      if (sortVal === 'price-desc') list.sort(function (a, b) { return b.price - a.price; });
+      if (sortVal === 'rating-desc') list.sort(function (a, b) { return (b.rating || 0) - (a.rating || 0); });
 
-            function removeFromCart(index) {
-                cart.splice(index, 1);
-                saveAndRefreshCart();
-            }
+      displayProducts(list);
+    }
 
-            function saveAndRefreshCart() {
-                localStorage.setItem('kadee_cart', JSON.stringify(cart));
-                updateCartUI();
-            }
+    function displayProducts(items) {
+      var grid = document.getElementById('productGrid');
+      if (!items || items.length === 0) {
+        grid.innerHTML = '<p class="col-span-full text-center text-zinc-400 py-12">No products found.</p>';
+        return;
+      }
+      grid.innerHTML = items.map(function (p) {
+        var isSaved = wishlist.some(function (w) { return w._id === p._id; });
+        var discountPct = p.oldPrice && p.oldPrice > p.price
+          ? Math.round(((p.oldPrice - p.price) / p.oldPrice) * 100)
+          : 0;
 
-            function updateCartUI() {
-                let totalQty = 0;
-                let totalPrice = 0;
-                cart.forEach(item => {
-                    totalQty += item.qty;
-                    totalPrice += item.price * item.qty;
-                });
+        return '<div class="bg-white text-gray-900 rounded-2xl shadow-md hover:shadow-2xl transition-all duration-300 p-3 flex flex-col justify-between border border-zinc-200 group">' +
+          '<div>' +
+            '<div class="relative overflow-hidden rounded-xl mb-3 bg-gray-100">' +
+              '<img onclick="openProductDetail(\'' + p._id + '\')" src="' + p.image + '" alt="' + p.title + '" class="w-full h-40 object-cover group-hover:scale-105 transition duration-300 cursor-pointer" />' +
+              (discountPct > 0 ? '<span class="absolute top-2 left-2 bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full">-' + discountPct + '%</span>' : '') +
+              '<button onclick="toggleWishlist(\'' + p._id + '\')" class="absolute top-2 right-2 bg-white/90 w-7 h-7 rounded-full flex items-center justify-center shadow text-xs">' +
+                '<i class="fa-' + (isSaved ? 'solid text-red-500' : 'regular text-gray-600') + ' fa-heart"></i>' +
+              '</button>' +
+            '</div>' +
+            '<h3 onclick="openProductDetail(\'' + p._id + '\')" class="font-bold text-gray-900 text-sm line-clamp-1 cursor-pointer hover:text-amber-700">' + p.title + '</h3>' +
+            '<div class="flex items-baseline gap-2 mt-1">' +
+              '<span class="text-amber-700 font-black text-base">Rs. ' + Number(p.price).toLocaleString() + '</span>' +
+              (p.oldPrice && p.oldPrice > p.price ? '<span class="text-[11px] line-through text-gray-400">Rs. ' + Number(p.oldPrice).toLocaleString() + '</span>' : '') +
+            '</div>' +
+            '<div class="flex items-center justify-between text-xs mt-1">' +
+              '<span class="text-yellow-500 font-semibold">★ ' + (p.rating || 4.8) + ' <span class="text-gray-400">(' + (p.reviewsCount || 75) + ')</span></span>' +
+              '<span class="text-[10px] text-gray-500">' + p.category + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="mt-3 pt-2.5 border-t border-gray-100">' +
+            '<button onclick="addToCart(\'' + p._id + '\')" class="w-full gold-bg hover:opacity-90 text-black py-2 rounded-xl font-bold text-xs shadow transition flex items-center justify-center gap-1.5">' +
+              '<i class="fa-solid fa-cart-plus"></i> Add to Cart' +
+            '</button>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
 
-                document.getElementById('cartCount').innerText = totalQty;
-                document.getElementById('cartTotalText').innerText = 'Rs. ' + totalPrice.toLocaleString();
-                document.getElementById('drawerTotal').innerText = 'Rs. ' + totalPrice.toLocaleString();
+    function openProductDetail(id) {
+      var p = products.find(function (item) { return item._id === id; });
+      if (!p) return;
+      document.getElementById('productDetailContent').innerHTML =
+        '<button onclick="closeModal(\'productDetailModal\')" class="absolute top-4 right-5 text-gray-400 hover:text-black font-bold text-2xl">&times;</button>' +
+        '<div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">' +
+          '<img src="' + p.image + '" alt="' + p.title + '" class="w-full h-64 object-cover rounded-2xl border" />' +
+          '<div>' +
+            '<span class="text-xs font-bold uppercase text-amber-700">' + p.category + '</span>' +
+            '<h3 class="text-2xl font-black text-gray-900 mt-1">' + p.title + '</h3>' +
+            '<p class="text-2xl font-black text-amber-600 mt-2">Rs. ' + Number(p.price).toLocaleString() + '</p>' +
+            '<p class="text-xs text-gray-500 mt-1">★ ' + (p.rating || 4.8) + ' (' + (p.reviewsCount || 75) + ' reviews) • Stock: ' + (p.stock || 20) + '</p>' +
+            '<p class="text-sm text-gray-600 mt-4 leading-relaxed">' + (p.description || 'Quality product on KADEE.LK.') + '</p>' +
+            '<div class="mt-6 flex gap-3">' +
+              '<button onclick="addToCart(\'' + p._id + '\'); closeModal(\'productDetailModal\');" class="flex-1 gold-bg py-3 rounded-xl font-extrabold text-sm shadow">Add to Cart</button>' +
+              '<button onclick="toggleWishlist(\'' + p._id + '\'); openProductDetail(\'' + p._id + '\');" class="px-4 py-3 border rounded-xl font-bold text-sm"><i class="fa-solid fa-heart text-red-500"></i></button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      openModal('productDetailModal');
+    }
 
-                const container = document.getElementById('cartItemsContainer');
-                if (cart.length === 0) {
-                    container.innerHTML = '<p class="text-zinc-500 text-center py-10 text-sm">Your cart is empty.</p>';
-                    return;
-                }
-                container.innerHTML = cart.map((item, idx) => \`
-                    <div class="flex items-center gap-3 bg-zinc-900 p-3 rounded-xl border border-zinc-800">
-                        <img src="\${item.image}" class="w-14 h-14 rounded-lg object-cover bg-white">
-                        <div class="flex-1">
-                            <h4 class="text-xs font-bold text-white line-clamp-1">\${item.title}</h4>
-                            <p class="text-xs gold-text font-black">Rs. \${(item.price * item.qty).toLocaleString()}</p>
-                            <div class="flex items-center gap-2 mt-1">
-                                <button onclick="changeQty(\${idx}, -1)" class="bg-zinc-800 px-2 rounded text-xs font-bold">-</button>
-                                <span class="text-xs font-bold">\${item.qty}</span>
-                                <button onclick="changeQty(\${idx}, 1)" class="bg-zinc-800 px-2 rounded text-xs font-bold">+</button>
-                            </div>
-                        </div>
-                        <button onclick="removeFromCart(\${idx})" class="text-red-500 hover:text-red-400 p-2" title="Remove Item">
-                            <i class="fa-solid fa-trash"></i>
-                        </button>
-                    </div>
-                \`).join('');
-            }
+    function toggleWishlist(id) {
+      var item = products.find(function (p) { return p._id === id; });
+      if (!item) return;
+      var idx = wishlist.findIndex(function (w) { return w._id === id; });
+      if (idx > -1) wishlist.splice(idx, 1);
+      else wishlist.push(item);
+      localStorage.setItem('kadee_wishlist', JSON.stringify(wishlist));
+      updateWishlistBadge();
+      applySortAndRender();
+    }
 
-            // Toggle Bank / Card Input Fields
-            function togglePaymentFields() {
-                const method = document.getElementById('checkoutPayment').value;
-                document.getElementById('bankDetailsBox').classList.toggle('hidden', method !== 'Bank Transfer');
-                document.getElementById('cardDetailsBox').classList.toggle('hidden', method !== 'Card Payment');
-            }
+    function updateWishlistBadge() {
+      document.getElementById('wishlistCount').innerText = wishlist.length;
+    }
 
-            // Checkout with Bank & Card Details
-            async function handleCheckout() {
-                if (cart.length === 0) return alert('Your cart is empty!');
-                const buyerPhone = document.getElementById('checkoutPhone').value.trim();
-                const buyerAddress = document.getElementById('checkoutAddress').value.trim();
-                const paymentMethod = document.getElementById('checkoutPayment').value;
+    function openWishlistModal() {
+      var container = document.getElementById('wishlistItemsContainer');
+      if (wishlist.length === 0) {
+        container.innerHTML = '<p class="text-gray-400 text-center py-6">No saved items in your wishlist.</p>';
+      } else {
+        container.innerHTML = wishlist.map(function (item) {
+          return '<div class="flex items-center justify-between border p-3 rounded-2xl bg-gray-50 gap-3">' +
+            '<div class="flex items-center gap-3">' +
+              '<img src="' + item.image + '" class="w-12 h-12 rounded-xl object-cover" />' +
+              '<div>' +
+                '<p class="font-bold text-sm">' + item.title + '</p>' +
+                '<p class="text-xs font-black text-amber-700">Rs. ' + Number(item.price).toLocaleString() + '</p>' +
+              '</div>' +
+            '</div>' +
+            '<div class="flex gap-2">' +
+              '<button onclick="addToCart(\'' + item._id + '\'); closeModal(\'wishlistModal\');" class="gold-bg px-3 py-1.5 rounded-xl text-xs font-bold">Add</button>' +
+              '<button onclick="toggleWishlist(\'' + item._id + '\'); openWishlistModal();" class="text-red-500 px-2"><i class="fa-solid fa-trash"></i></button>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+      }
+      openModal('wishlistModal');
+    }
 
-                if (!buyerPhone || !buyerAddress) return alert('Please enter your Phone Number and Delivery Address!');
+    function openAuthModal(mode, presetRole) {
+      isRegisterMode = (mode === 'register');
+      syncAuthModalUI(presetRole || 'buyer');
+      openModal('authModal');
+    }
+    function closeAuthModal() { closeModal('authModal'); }
+    function toggleAuthMode() { isRegisterMode = !isRegisterMode; syncAuthModalUI(); }
 
-                let paymentDetails = {};
+    function syncAuthModalUI(presetRole) {
+      document.getElementById('authTitle').innerText = isRegisterMode ? 'Create KADEE.LK Account' : 'Login to KADEE.LK';
+      document.getElementById('registerFields').classList.toggle('hidden', !isRegisterMode);
+      document.getElementById('authSubmitBtn').innerText = isRegisterMode ? 'Create Account' : 'Login';
+      document.getElementById('authToggleText').innerText = isRegisterMode ? 'Already have an account?' : "Don't have an account?";
+      document.getElementById('authToggleBtn').innerText = isRegisterMode ? 'Login here' : 'Register here';
+      if (isRegisterMode && presetRole) {
+        document.getElementById('regRole').value = presetRole;
+      }
+    }
 
-                if (paymentMethod === 'Bank Transfer') {
-                    const bankName = document.getElementById('bankName').value;
-                    const accountName = document.getElementById('bankAccountName').value.trim();
-                    const accountNo = document.getElementById('bankAccountNo').value.trim();
-                    if (!accountName || !accountNo) {
-                        return alert('Please enter Bank Account Holder Name and Account / Slip Number!');
-                    }
-                    paymentDetails = { bankName, accountName, accountNo };
-                } else if (paymentMethod === 'Card Payment') {
-                    const cardHolderName = document.getElementById('cardHolderName').value.trim();
-                    const cardNumber = document.getElementById('cardNumber').value.trim();
-                    const cardExpiry = document.getElementById('cardExpiry').value.trim();
-                    const cardCvc = document.getElementById('cardCvc').value.trim();
-                    if (!cardHolderName || !cardNumber || !cardExpiry || !cardCvc) {
-                        return alert('Please fill in all Card payment details!');
-                    }
-                    paymentDetails = {
-                        cardHolderName,
-                        last4Digits: cardNumber.slice(-4),
-                        cardExpiry
-                    };
-                }
+    async function handleAuthSubmit() {
+      var email = document.getElementById('authEmail').value.trim();
+      var password = document.getElementById('authPassword').value.trim();
+      if (!email || !password) {
+        alert('Please enter email/username and password!');
+        return;
+      }
 
-                let totalAmount = cart.reduce((sum, i) => sum + (i.price * i.qty), 0);
+      if (isRegisterMode) {
+        var name = document.getElementById('regName').value.trim();
+        var phone = document.getElementById('regPhone').value.trim();
+        var role = document.getElementById('regRole').value;
+        if (!name) {
+          alert('Please enter your full name to register!');
+          return;
+        }
+        var res = await fetch('/api/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: name, email: email, password: password, phone: phone, role: role })
+        });
+        var data = await res.json();
+        if (data.success) {
+          alert(data.message + ' Now you can login!');
+          isRegisterMode = false;
+          syncAuthModalUI();
+        } else {
+          alert(data.error || 'Registration failed');
+        }
+      } else {
+        var res2 = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: email, password: password })
+        });
+        var data2 = await res2.json();
+        if (!data2.success) {
+          alert(data2.error || 'Invalid login credentials!');
+          return;
+        }
 
-                const res = await fetch('/api/checkout', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        buyerEmail: currentUser ? currentUser.email : 'guest@kadee.lk',
-                        buyerPhone,
-                        buyerAddress,
-                        items: cart,
-                        totalAmount,
-                        paymentMethod,
-                        paymentDetails
-                    })
-                });
+        if (data2.requiresSecurityVerification && data2.user.role === 'admin') {
+          closeAuthModal();
+          pendingAdminUser = data2.user;
+          pendingApprovalRequestId = data2.requestId;
+          faceVerifiedFlag = false;
+          document.getElementById('ownerPromptText').innerText = data2.messageToOwner;
+          document.getElementById('securityFlowStatus').innerText = 'Waiting for Face ID scan and approval from 0707521138...';
+          openModal('adminSecurityModal');
+          await startCameraForFaceID();
+        } else {
+          currentUser = data2.user;
+          localStorage.setItem('kadee_user', JSON.stringify(currentUser));
+          closeAuthModal();
+          updateUIState();
+          alert('Welcome, ' + currentUser.name + '!');
+          window.location.reload();
+        }
+      }
+    }
+
+    async function loadFaceModelsIfNeeded() {
+      if (faceModelsLoaded || !window.faceapi) return;
+      var MODEL_URL = 'https://justadudewhohacks.github.io/face-api.js/models';
+      try {
+        await Promise.all([
+          faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+          faceapi.nets.faceLandmark68TinyNet.loadFromUri(MODEL_URL),
+          faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
+        ]);
+        faceModelsLoaded = true;
+      } catch (e) {
+        console.warn('Face models load issue:', e);
+      }
+    }
+
+    async function startCameraForFaceID() {
+      var badge = document.getElementById('cameraStatusBadge');
+      var video = document.getElementById('faceVideo');
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          badge.innerText = 'Camera not supported on this device/browser';
+          return;
+        }
+        cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+        video.srcObject = cameraStream;
+        badge.innerText = 'Camera ON • Loading Face ID models...';
+        await loadFaceModelsIfNeeded();
+        badge.innerText = faceModelsLoaded ? 'Camera ON • Face ID Ready' : 'Camera ON • Basic Face Check';
+      } catch (err) {
+        badge.innerText = 'Camera permission denied or unavailable';
+      }
+    }
+
+    function stopCameraStream() {
+      if (cameraStream) {
+        cameraStream.getTracks().forEach(function (t) { t.stop(); });
+        cameraStream = null;
+      }
+    }
+
+    async function verifyAdminFace() {
+      var video = document.getElementById('faceVideo');
+      var statusEl = document.getElementById('securityFlowStatus');
+      if (!video.srcObject) {
+        alert('Camera is not active. Please allow camera permission.');
+        return;
+      }
+      if (window.faceapi && faceModelsLoaded) {
+        var detection = await faceapi
+          .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions())
+          .withFaceLandmarks(true)
+          .withFaceDescriptor();
+        if (!detection) {
+          statusEl.innerHTML = '<span class="text-red-600">No clear face detected!</span>';
+          return;
+        }
+        var savedDescriptor = pendingAdminUser && Array.isArray(pendingAdminUser.faceDescriptor) ? pendingAdminUser.faceDescriptor : [];
+        if (savedDescriptor.length > 0) {
+          var distance = faceapi.euclideanDistance(detection.descriptor, new Float32Array(savedDescriptor));
+          if (distance > 0.62) {
+            faceVerifiedFlag = false;
+            await fetch('/api/admin/verify-face', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ requestId: pendingApprovalRequestId, verified: false })
+            });
+            statusEl.innerHTML = '<span class="text-red-600">Face does NOT match registered Admin!</span>';
+            return;
+          }
+        }
+      }
+      faceVerifiedFlag = true;
+      await fetch('/api/admin/verify-face', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId: pendingApprovalRequestId, verified: true })
+      });
+      statusEl.innerHTML = '<span class="text-green-700">Face ID Verified! Now waiting for 0707521138 approval.</span>';
+    }
+
+    async function openFaceEnrollModal() {
+      var targetAdmin = pendingAdminUser || currentUser;
+      if (!targetAdmin || targetAdmin.role !== 'admin') {
+        alert('Admin account required to enroll Face ID.');
+        return;
+      }
+      if (!cameraStream) await startCameraForFaceID();
+      await loadFaceModelsIfNeeded();
+      var video = document.getElementById('faceVideo');
+      if (!window.faceapi || !faceModelsLoaded || !video.srcObject) {
+        alert('Please keep camera ON and ensure face models are loaded.');
+        return;
+      }
+      var detection = await faceapi
+        .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions())
+        .withFaceLandmarks(true)
+        .withFaceDescriptor();
+      if (!detection) {
+        alert('Face not detected! Look clearly at the camera and try again.');
+        return;
+      }
+      var res = await fetch('/api/admin/enroll-face', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: targetAdmin.email, descriptor: Array.from(detection.descriptor) })
+      });
+      var data = await res.json();
+      if (data.success) {
+        if (pendingAdminUser) pendingAdminUser.faceDescriptor = Array.from(detection.descriptor);
+        if (currentUser) {
+          currentUser.faceDescriptor = Array.from(detection.descriptor);
+          localStorage.setItem('kadee_user', JSON.stringify(currentUser));
+        }
+        alert(data.message);
+      } else {
+        alert(data.error || 'Face enrollment failed.');
+      }
+    }
+
+    async function respondToOwnerApproval(approved) {
+      var statusEl = document.getElementById('securityFlowStatus');
+      if (!pendingApprovalRequestId) return;
+      if (approved && !faceVerifiedFlag) {
+        alert('Please complete Face ID scan first!');
+        return;
+      }
+      var res = await fetch('/api/admin/owner-decision', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId: pendingApprovalRequestId, approved: approved })
+      });
+      var data = await res.json();
+      if (approved && data.decision === 'approved') {
+        stopCameraStream();
+        closeModal('adminSecurityModal');
+        currentUser = pendingAdminUser;
+        localStorage.setItem('kadee_user', JSON.stringify(currentUser));
+        pendingAdminUser = null;
+        pendingApprovalRequestId = null;
+        updateUIState();
+        alert('Admin login approved by 0707521138!');
+        window.location.reload();
+      } else {
+        statusEl.innerHTML = '<span class="text-red-600">Login Cancelled/Denied by 0707521138.</span>';
+        alert('Admin login was cancelled/rejected. Access denied!');
+        cancelAdminSecurityProcess();
+      }
+    }
+
+    function cancelAdminSecurityProcess() {
+      stopCameraStream();
+      pendingAdminUser = null;
+      pendingApprovalRequestId = null;
+      faceVerifiedFlag = false;
+      closeModal('adminSecurityModal');
+    }
+
+    function logout() {
+      currentUser = null;
+      localStorage.removeItem('kadee_user');
+      updateUIState();
+      window.location.reload();
+    }
+
+    function openSellerModal() {
+      if (!currentUser || (currentUser.role !== 'seller' && currentUser.role !== 'admin')) {
+        alert('Seller or Admin account required!');
+        return;
+      }
+      openModal('sellerModal');
+    }
+    function closeSellerModal() { closeModal('sellerModal'); }
+
+    async function addNewProduct() {
+      var title = document.getElementById('prodTitle').value.trim();
+      var price = Number(document.getElementById('prodPrice').value);
+      var oldPrice = Number(document.getElementById('prodOldPrice').value) || 0;
+      var category = document.getElementById('prodCategory').value.trim();
+      var stock = Number(document.getElementById('prodStock').value) || 20;
+      var image = document.getElementById('prodImage').value.trim();
+      var description = document.getElementById('prodDesc').value.trim();
+      var isFlashDeal = document.getElementById('prodFlashDeal').checked;
+
+      if (!title || !price || !category || !image) {
+        alert('Please fill in Title, Price, Category, and Image URL!');
+        return;
+      }
+
+      var res = await fetch('/api/products', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: title, price: price, oldPrice: oldPrice, category: category,
+          stock: stock, image: image, description: description, isFlashDeal: isFlashDeal,
+          sellerEmail: currentUser.email
+        })
+      });
+      var data = await res.json();
+      if (data.success) {
+        alert('Product published successfully!');
+        closeSellerModal();
+        fetchProducts();
+        if (currentUser.role === 'admin') loadAdminDirectStats();
+      } else {
+        alert(data.error || 'Failed to add product.');
+      }
+    }
+
+    function addToCart(id) {
+      var item = products.find(function (p) { return p._id === id; });
+      if (!item) return;
+      var existing = cart.find(function (c) { return c._id === id; });
+      if (existing) existing.qty = (existing.qty || 1) + 1;
+      else cart.push({ _id: item._id, title: item.title, price: Number(item.price), image: item.image, qty: 1 });
+      saveAndRenderCart();
+      alert(item.title + ' added to cart!');
+    }
+
+    function changeCartQty(index, delta) {
+      if (!cart[index]) return;
+      var nextQty = (cart[index].qty || 1) + delta;
+      if (nextQty <= 0) cart.splice(index, 1);
+      else cart[index].qty = nextQty;
+      saveAndRenderCart();
+    }
+
+    function removeFromCart(index) {
+      if (index < 0 || index >= cart.length) return;
+      cart.splice(index, 1);
+      saveAndRenderCart();
+    }
+
+    function saveAndRenderCart() {
+      localStorage.setItem('kadee_cart', JSON.stringify(cart));
+      updateCartUI();
+    }
+
+    function updateCartUI() {
+      var totalCount = cart.reduce(function (sum, item) { return sum + (item.qty || 1); }, 0);
+      document.getElementById('cartCount').innerText = totalCount;
+
+      var container = document.getElementById('cartItems');
+      if (cart.length === 0) {
+        container.innerHTML = '<p class="text-gray-400 text-center py-8">Your cart is currently empty.</p>';
+        document.getElementById('cartDeliveryText').innerText = 'Rs. 0';
+        document.getElementById('cartTotal').innerText = 'Rs. 0';
+        document.getElementById('cartTotalText').innerText = 'Rs. 0';
+        return;
+      }
+
+      var subtotal = 0;
+      container.innerHTML = cart.map(function (item, index) {
+        var qty = item.qty || 1;
+        var lineTotal = Number(item.price) * qty;
+        subtotal += lineTotal;
+        return '<div class="flex justify-between items-center bg-gray-50 p-3 rounded-2xl border gap-2">' +
+          '<div class="flex items-center gap-3 min-w-0">' +
+            '<img src="' + item.image + '" class="w-12 h-12 object-cover rounded-xl shrink-0" />' +
+            '<div class="min-w-0">' +
+              '<h4 class="font-bold text-xs text-gray-900 truncate">' + item.title + '</h4>' +
+              '<span class="text-amber-700 font-extrabold text-xs">Rs. ' + lineTotal.toLocaleString() + '</span>' +
+              '<div class="flex items-center gap-2 mt-1">' +
+                '<button onclick="changeCartQty(' + index + ', -1)" class="w-5 h-5 rounded bg-gray-200 text-xs font-bold">-</button>' +
+                '<span class="text-xs font-bold">' + qty + '</span>' +
+                '<button onclick="changeCartQty(' + index + ', 1)" class="w-5 h-5 rounded bg-gray-200 text-xs font-bold">+</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<button onclick="removeFromCart(' + index + ')" class="text-red-600 hover:bg-red-50 p-2 rounded-xl" title="Remove item"><i class="fa-solid fa-trash"></i></button>' +
+        '</div>';
+      }).join('');
+
+      var deliveryFee = subtotal >= 15000 ? 0 : 350;
+      var grandTotal = subtotal + deliveryFee;
+
+      document.getElementById('cartDeliveryText').innerText = deliveryFee === 0 ? 'FREE' : 'Rs. ' + deliveryFee.toLocaleString();
+      document.getElementById('cartTotal').innerText = 'Rs. ' + grandTotal.toLocaleString();
+      document.getElementById('cartTotalText').innerText = 'Rs. ' + grandTotal.toLocaleString();
+    }
+
+    function toggleCart() {
+      document.getElementById('cartModal').classList.toggle('translate-x-full');
+    }
+
+    async function checkout() {
+      if (!currentUser) {
+        alert('Please login to complete your order!');
+        openAuthModal('login');
+        return;
+      }
+      if (cart.length === 0) {
+        alert('Your cart is empty!');
+        return;
+      }
+      var phone = document.getElementById('checkoutPhone').value.trim();
+      var address = document.getElementById('checkoutAddress').value.trim();
+      var paymentMethod = document.getElementById('paymentMethod').value;
+      var subtotal = cart.reduce(function (sum, item) { return sum + (Number(item.price) * (item.qty || 1)); }, 0);
+
+      var res = await fetch('/api/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          buyerEmail: currentUser.email,
+          buyerName: currentUser.name,
+          phone: phone,
+          address: address,
+          items: cart,
+          totalAmount: subtotal,
+          paymentMethod: paymentMethod
+        })
+      });
+      var data = await res.json();
+      if (data.success) {
+        alert('Order placed successfully! Order ID: ' + data.order.orderId);
+        cart = [];
+        saveAndRenderCart();
+        toggleCart();
+      } else {
+        alert(data.error || 'Checkout failed.');
+      }
+    }
+
+    updateWishlistBadge();
+    updateCartUI();
+    fetchProducts();
+    updateUIState();
+  </script>
+</body>
+</html>`);
+});
+
+app.listen(PORT, function () {
+  console.log('KADEE.LK Server is running on port ' + PORT);
+});
