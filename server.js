@@ -611,7 +611,6 @@ app.get('/', function (req, res) {
 '    </div>' +
 '  </nav>' +
 
-'  <!-- ADMIN PANEL -->' +
 '  <div id="adminDirectDashboard" class="hidden container mx-auto px-4 md:px-6 my-8 text-gray-900">' +
 '    <div class="bg-white p-6 md:p-8 rounded-3xl shadow-2xl border-2 border-amber-500">' +
 '      <div class="flex flex-wrap justify-between items-center mb-6 pb-4 border-b gap-4">' +
@@ -655,19 +654,15 @@ app.get('/', function (req, res) {
 '        <div class="bg-orange-50 p-5 rounded-2xl border border-orange-100 text-center"><h4 class="text-gray-500 font-semibold text-xs uppercase">Total Products</h4><p id="directAdminProdCount" class="text-3xl font-black text-orange-600 mt-1">0</p></div>' +
 '      </div>' +
 
-'      <!-- SELLERS DETAILS + THEIR ITEMS & PRICES -->' +
 '      <h4 class="font-black text-xl mb-3 text-gray-900 flex items-center gap-2"><i class="fa-solid fa-store text-amber-600"></i> Sellers Details & Items Sold</h4>' +
 '      <div id="adminSellersList" class="space-y-4 text-sm mb-8"><p class="text-gray-400">Loading sellers...</p></div>' +
 
-'      <!-- BUYERS DETAILS -->' +
 '      <h4 class="font-black text-xl mb-3 text-gray-900 flex items-center gap-2"><i class="fa-solid fa-users text-blue-600"></i> Buyers Details</h4>' +
 '      <div id="adminBuyersList" class="space-y-3 text-sm mb-8"><p class="text-gray-400">Loading buyers...</p></div>' +
 
-'      <!-- ORDERS -->' +
 '      <h4 class="font-black text-xl mb-3 text-gray-900 flex items-center gap-2"><i class="fa-solid fa-receipt text-green-600"></i> Customer Orders</h4>' +
 '      <div id="directAdminOrdersList" class="space-y-3 text-sm mb-8"><p class="text-gray-400">Loading orders...</p></div>' +
 
-'      <!-- SUPPORT -->' +
 '      <h4 class="font-black text-xl mb-3 text-gray-900 flex items-center gap-2"><i class="fa-solid fa-headset text-purple-600"></i> Support Messages</h4>' +
 '      <div id="directAdminTicketsList" class="space-y-3 text-sm"><p class="text-gray-400">No support messages yet.</p></div>' +
 '    </div>' +
@@ -796,7 +791,6 @@ app.get('/', function (req, res) {
 '    <div class="container mx-auto px-6 pt-6 border-t border-zinc-800 text-center text-xs text-zinc-400">&copy; 2026 KADEE.LK. All rights reserved.</div>' +
 '  </footer>' +
 
-'  <!-- AUTH MODAL -->' +
 '  <div id="authModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden z-50 flex justify-center items-center p-4 text-gray-900">' +
 '    <div class="bg-white p-7 md:p-8 rounded-3xl w-full max-w-md shadow-2xl relative border-2 border-amber-500">' +
 '      <button type="button" onclick="closeAuthModal()" class="absolute top-4 right-5 text-gray-400 hover:text-black font-bold text-2xl cursor-pointer">&times;</button>' +
@@ -815,7 +809,6 @@ app.get('/', function (req, res) {
 '    </div>' +
 '  </div>' +
 
-'  <!-- ADMIN APPROVAL MODAL (0707521138) -->' +
 '  <div id="adminSecurityModal" class="fixed inset-0 bg-black/90 backdrop-blur-md hidden z-50 flex justify-center items-center p-4 text-gray-900">' +
 '    <div class="bg-white p-6 md:p-8 rounded-3xl w-full max-w-md shadow-2xl relative border-2 border-amber-500">' +
 '      <button type="button" onclick="cancelAdminSecurityProcess()" class="absolute top-4 right-5 text-gray-400 hover:text-black font-bold text-2xl cursor-pointer">&times;</button>' +
@@ -1006,12 +999,12 @@ app.get('/', function (req, res) {
 '              : "<div class=\\"mt-2 space-y-1\\">" + s.items.map(function (it) {' +
 '                  return "<div class=\\"flex justify-between items-center bg-white px-3 py-1.5 rounded-lg border text-xs\\"><span class=\\"font-bold text-gray-800\\">" + it.title + "</span><span class=\\"font-black text-amber-700\\">Rs. " + Number(it.price).toLocaleString() + "</span></div>";' +
 '                }).join("") + "</div>";' +
-'            return "<div class=\\"bg-amber-50/70 p-4 rounded-2xl border border-amber-200\\">" +
-'              "<div class=\\"flex flex-wrap justify-between items-center gap-2\\">" +
-'                "<div><span class=\\"font-black text-gray-900\\">" + s.name + "</span> <span class=\\"text-xs text-gray-600\\">(" + s.email + ")</span></div>" +
-'                "<span class=\\"text-xs font-bold text-amber-900 bg-amber-100 px-3 py-1 rounded-full\\">Phone: " + (s.phone || "-") + "</span>" +
-'              "</div>" +
-'              itemsHtml +
+'            return "<div class=\\"bg-amber-50/70 p-4 rounded-2xl border border-amber-200\\">" +' +
+'              "<div class=\\"flex flex-wrap justify-between items-center gap-2\\">" +' +
+'                "<div><span class=\\"font-black text-gray-900\\">" + s.name + "</span> <span class=\\"text-xs text-gray-600\\">(" + s.email + ")</span></div>" +' +
+'                "<span class=\\"text-xs font-bold text-amber-900 bg-amber-100 px-3 py-1 rounded-full\\">Phone: " + (s.phone || "-") + "</span>" +' +
+'              "</div>" +' +
+'              itemsHtml +' +
 '            "</div>";' +
 '          }).join("");' +
 '        }' +
@@ -1021,9 +1014,9 @@ app.get('/', function (req, res) {
 '          bBox.innerHTML = "<p class=\\"text-gray-400\\">No registered buyers yet.</p>";' +
 '        } else {' +
 '          bBox.innerHTML = stats.buyers.map(function (b) {' +
-'            return "<div class=\\"bg-blue-50/60 p-3.5 rounded-2xl border border-blue-100 flex flex-wrap justify-between items-center gap-2\\">" +
-'              "<div><span class=\\"font-bold text-gray-900\\">" + b.name + "</span> <span class=\\"text-xs text-gray-600\\">(" + b.email + ")</span></div>" +
-'              "<span class=\\"text-xs font-bold text-blue-800 bg-blue-100 px-3 py-1 rounded-full\\">Phone: " + (b.phone || "-") + "</span>" +
+'            return "<div class=\\"bg-blue-50/60 p-3.5 rounded-2xl border border-blue-100 flex flex-wrap justify-between items-center gap-2\\">" +' +
+'              "<div><span class=\\"font-bold text-gray-900\\">" + b.name + "</span> <span class=\\"text-xs text-gray-600\\">(" + b.email + ")</span></div>" +' +
+'              "<span class=\\"text-xs font-bold text-blue-800 bg-blue-100 px-3 py-1 rounded-full\\">Phone: " + (b.phone || "-") + "</span>" +' +
 '            "</div>";' +
 '          }).join("");' +
 '        }' +
@@ -1031,6 +1024,11 @@ app.get('/', function (req, res) {
 '        var oBox = document.getElementById("directAdminOrdersList");' +
 '        oBox.innerHTML = (!stats.orders || stats.orders.length === 0) ? "<p class=\\"text-gray-400\\">No orders yet.</p>" : stats.orders.map(function (o) {' +
 '          return "<div class=\\"bg-gray-50 p-3 rounded-xl border flex justify-between items-center\\"><div><b>" + o.orderId + "</b> (" + o.buyerEmail + ") - Rs. " + Number(o.totalAmount).toLocaleString() + " [Cut: Rs. " + Number(o.ownerCommission || 0).toLocaleString() + "]</div><span class=\\"font-bold text-xs\\">" + o.status + "</span></div>";' +
+'        }).join("");' +
+
+'        var tBox = document.getElementById("directAdminTicketsList");' +
+'        tBox.innerHTML = (!stats.tickets || stats.tickets.length === 0) ? "<p class=\\"text-gray-400\\">No support messages yet.</p>" : stats.tickets.map(function (t) {' +
+'          return "<div class=\\"bg-purple-50/60 p-3 rounded-xl border border-purple-100\\"><b>" + (t.name || "User") + "</b> (" + (t.email || "-") + "): " + (t.message || "") + "</div>";' +
 '        }).join("");' +
 '      });' +
 '    }' +
@@ -1284,4 +1282,4 @@ app.get('/', function (req, res) {
 
 app.listen(PORT, function () {
   console.log('KADEE.LK Server is running on port ' + PORT);
-}); 
+});
