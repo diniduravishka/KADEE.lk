@@ -27,6 +27,8 @@ const ALLOWED_ADMIN_EMAILS = (process.env.ALLOWED_ADMIN_EMAILS || 'diniduravishk
   .map(function (e) { return e.trim().toLowerCase(); })
   .filter(Boolean);
 
+const ONLINE_WINDOW_MS = 15 * 60 * 1000;
+
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
@@ -77,6 +79,12 @@ function normalizePhone(raw) {
   return String(raw || '').replace(/\D/g, '');
 }
 
+function isUserOnlineNow(u) {
+  if (!u || !u.isOnline) return false;
+  if (!u.lastActiveAt) return true;
+  return (Date.now() - new Date(u.lastActiveAt).getTime()) <= ONLINE_WINDOW_MS;
+}
+
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   email: { type: String, unique: true, required: true, lowercase: true, trim: true },
@@ -89,6 +97,8 @@ const userSchema = new mongoose.Schema({
   acceptedSellerTermsAt: { type: Date, default: null },
   savedAddress: { type: String, default: '' },
   faceDescriptor: { type: Array, default: [] },
+  isOnline: { type: Boolean, default: false },
+  lastActiveAt: { type: Date, default: null },
   date: { type: Date, default: Date.now }
 });
 const User = mongoose.model('User', userSchema);
@@ -273,7 +283,6 @@ async function forwardSupportEmail(ticket) {
 
 async function seedDatabase() {
   try {
-    // Clean up unauthorized admin accounts outside ALLOWED_ADMIN_EMAILS
     await User.deleteMany({
       role: 'admin',
       email: { $nin: ALLOWED_ADMIN_EMAILS }
@@ -283,12 +292,14 @@ async function seedDatabase() {
       {
         email: 'diniduravishka649@gmail.com',
         name: 'Dinidu ravishka',
-        password: hashPassword('ACD172aus@kc')
+        passwordPlain: process.env.DINIDU_INIT_PASSWORD || 'ACD172aus@kc',
+        forceSyncPassword: false
       },
       {
         email: 'maheshiiherath35@gmail.com',
         name: 'Maheshi herath',
-        password: hashPassword('PMD1512hmp#@qc')
+        passwordPlain: process.env.MAHESHI_INIT_PASSWORD || 'PMD1512hmp#@qc',
+        forceSyncPassword: true
       }
     ];
 
@@ -300,11 +311,12 @@ async function seedDatabase() {
         await User.create({
           name: adm.name,
           email: adm.email,
-          password: adm.password,
+          password: hashPassword(adm.passwordPlain),
           phone: OWNER_APPROVAL_PHONE,
           role: 'admin',
           authProvider: 'local',
-          phoneVerified: true
+          phoneVerified: true,
+          isOnline: false
         });
       } else {
         const updateDoc = {
@@ -313,8 +325,8 @@ async function seedDatabase() {
           role: 'admin',
           phoneVerified: true
         };
-        if (String(existing.password || '').indexOf('scrypt$') !== 0) {
-          updateDoc.password = hashPassword(existing.password || 'ACD172aus@kc');
+        if (adm.forceSyncPassword || String(existing.password || '').indexOf('scrypt$') !== 0) {
+          updateDoc.password = hashPassword(adm.passwordPlain);
         }
         await User.updateOne({ _id: existing._id }, { $set: updateDoc });
       }
@@ -473,7 +485,9 @@ app.post('/api/register', async function (req, res) {
       authProvider: 'local',
       phoneVerified: true,
       acceptedSellerTerms: assignedRole === 'seller' ? true : false,
-      acceptedSellerTermsAt: assignedRole === 'seller' ? new Date() : null
+      acceptedSellerTermsAt: assignedRole === 'seller' ? new Date() : null,
+      isOnline: true,
+      lastActiveAt: new Date()
     });
 
     await newUser.save();
@@ -496,7 +510,6 @@ app.post('/api/register', async function (req, res) {
   }
 });
 
-// Real OAuth routes (Google & Facebook)
 app.get('/api/auth/:provider/start', function (req, res) {
   const provider = req.params.provider === 'facebook' ? 'facebook' : 'google';
   const role = req.query.role === 'seller' ? 'seller' : 'buyer';
@@ -592,8 +605,15 @@ app.get('/api/auth/:provider/callback', async function (req, res) {
         password: hashPassword(crypto.randomBytes(16).toString('hex')),
         role: stateData.role === 'seller' ? 'seller' : 'buyer',
         authProvider: provider,
-        phoneVerified: false
+        phoneVerified: false,
+        isOnline: true,
+        lastActiveAt: new Date()
       });
+      await user.save();
+    } else {
+      user.authProvider = provider;
+      user.isOnline = true;
+      user.lastActiveAt = new Date();
       await user.save();
     }
 
@@ -638,7 +658,6 @@ app.post('/api/login', async function (req, res) {
       return res.status(400).json({ error: 'Invalid username/email or password!' });
     }
 
-    // Upgrade legacy plaintext password to scrypt if needed
     if (String(user.password || '').indexOf('scrypt$') !== 0) {
       user.password = hashPassword(passwordInput);
       await user.save();
@@ -689,6 +708,10 @@ app.post('/api/login', async function (req, res) {
       });
     }
 
+    user.isOnline = true;
+    user.lastActiveAt = new Date();
+    await user.save();
+
     res.json({ success: true, requiresSecurityVerification: false, user: safeUser });
   } catch (err) {
     console.error('Login error:', err);
@@ -696,14 +719,35 @@ app.post('/api/login', async function (req, res) {
   }
 });
 
-app.get('/api/admin/approval-status', function (req, res) {
+app.get('/api/admin/approval-status', async function (req, res) {
   const requestId = String(req.query.requestId || '').trim();
   const reqObj = approvalRequests.get(requestId);
   if (!reqObj) return res.status(404).json({ error: 'Approval request not found or expired.' });
   if (Date.now() - reqObj.createdAt > 5 * 60 * 1000 && reqObj.decision === 'pending') {
     reqObj.decision = 'expired';
   }
+  if (reqObj.decision === 'approved' && reqObj.adminEmail) {
+    await User.updateOne(
+      { email: reqObj.adminEmail.toLowerCase() },
+      { $set: { isOnline: true, lastActiveAt: new Date() } }
+    );
+  }
   res.json({ success: true, requestId: requestId, decision: reqObj.decision });
+});
+
+app.post('/api/logout', async function (req, res) {
+  try {
+    const email = String(req.body.email || '').trim().toLowerCase();
+    if (email) {
+      await User.updateOne(
+        { email: email },
+        { $set: { isOnline: false, lastActiveAt: new Date() } }
+      );
+    }
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Logout failed' });
+  }
 });
 
 app.post('/api/seller/accept-terms', async function (req, res) {
@@ -968,6 +1012,7 @@ app.get('/api/admin/stats', async function (req, res) {
         email: s.email,
         phone: maskPhone(s.phone),
         acceptedSellerTerms: Boolean(s.acceptedSellerTerms),
+        isOnline: isUserOnlineNow(s),
         items: sItems.map(function (item) {
           return {
             _id: item._id,
@@ -991,6 +1036,13 @@ app.get('/api/admin/stats', async function (req, res) {
         return sum + comm;
       }, 0);
 
+    const onlineCounts = {
+      total: users.filter(isUserOnlineNow).length,
+      admins: admins.filter(isUserOnlineNow).length,
+      buyers: buyers.filter(isUserOnlineNow).length,
+      sellers: sellers.filter(isUserOnlineNow).length
+    };
+
     res.json({
       totalUsers: users.length,
       buyerCount: buyers.length,
@@ -998,9 +1050,10 @@ app.get('/api/admin/stats', async function (req, res) {
       sellerCount: sellers.length,
       adminCount: admins.length,
       socialAccountCount: socialAccounts.length,
-      admins: admins,
-      socialAccounts: socialAccounts,
-      buyers: buyers,
+      onlineCounts: onlineCounts,
+      admins: admins.map(function (a) { return Object.assign({}, a.toObject(), { isOnline: isUserOnlineNow(a) }); }),
+      socialAccounts: socialAccounts.map(function (sc) { return Object.assign({}, sc.toObject(), { isOnline: isUserOnlineNow(sc) }); }),
+      buyers: buyers.map(function (b) { return Object.assign({}, b.toObject(), { isOnline: isUserOnlineNow(b) }); }),
       sellers: sellersWithItems,
       productCount: products.length,
       grossSales: grossSales,
@@ -1098,7 +1151,7 @@ app.get('/', function (req, res) {
     '<h3 class="text-2xl md:text-3xl font-black text-black flex items-center gap-3">' +
     '<i class="fa-solid fa-shield-halved text-amber-600"></i> KADEE.LK Master Admin & Owner Hub' +
     '</h3>' +
-    '<p class="text-xs text-gray-500 mt-1">Security Approval: <b>Telegram Owner Flow (' + maskPhone(OWNER_APPROVAL_PHONE) + ')</b></p>' +
+    '<p class="text-xs text-gray-500 mt-1">Security Approval: <b>Telegram Owner Flow (' + maskPhone(OWNER_APPROVAL_PHONE) + ')</b> &middot; <span id="liveOnlineBadge" class="text-emerald-700 font-bold">Online Now: 0</span></p>' +
     '</div>' +
     '<div class="flex items-center gap-3 flex-wrap">' +
     '<button type="button" onclick="logout()" class="bg-red-600 text-white px-4 py-2 rounded-xl font-bold text-xs hover:bg-red-700 transition cursor-pointer">Logout Admin</button>' +
@@ -1121,10 +1174,10 @@ app.get('/', function (req, res) {
     '</div>' +
     '</div>' +
     '<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 mb-8">' +
-    '<div class="bg-gray-50 p-4 rounded-2xl border text-center"><h4 class="text-gray-500 font-semibold text-xs uppercase">Total Users</h4><p id="directAdminTotalUsers" class="text-2xl font-black text-black mt-1">0</p></div>' +
-    '<div class="bg-purple-50 p-4 rounded-2xl border border-purple-100 text-center"><h4 class="text-gray-500 font-semibold text-xs uppercase">Admins</h4><p id="directAdminCount" class="text-2xl font-black text-purple-700 mt-1">0</p></div>' +
-    '<div class="bg-blue-50 p-4 rounded-2xl border border-blue-100 text-center"><h4 class="text-gray-500 font-semibold text-xs uppercase">Local Buyers</h4><p id="directAdminBuyerCount" class="text-2xl font-black text-blue-700 mt-1">0</p></div>' +
-    '<div class="bg-amber-50 p-4 rounded-2xl border border-amber-200 text-center"><h4 class="text-gray-500 font-semibold text-xs uppercase">Sellers</h4><p id="directAdminSellerCount" class="text-2xl font-black text-amber-600 mt-1">0</p></div>' +
+    '<div class="bg-gray-50 p-4 rounded-2xl border text-center"><h4 class="text-gray-500 font-semibold text-xs uppercase">Total Users</h4><p id="directAdminTotalUsers" class="text-2xl font-black text-black mt-1">0</p><p id="onlineTotalSub" class="text-[11px] text-emerald-700 font-bold mt-0.5">0 online</p></div>' +
+    '<div class="bg-purple-50 p-4 rounded-2xl border border-purple-100 text-center"><h4 class="text-gray-500 font-semibold text-xs uppercase">Admins</h4><p id="directAdminCount" class="text-2xl font-black text-purple-700 mt-1">0</p><p id="onlineAdminsSub" class="text-[11px] text-emerald-700 font-bold mt-0.5">0 online</p></div>' +
+    '<div class="bg-blue-50 p-4 rounded-2xl border border-blue-100 text-center"><h4 class="text-gray-500 font-semibold text-xs uppercase">Local Buyers</h4><p id="directAdminBuyerCount" class="text-2xl font-black text-blue-700 mt-1">0</p><p id="onlineBuyersSub" class="text-[11px] text-emerald-700 font-bold mt-0.5">0 online</p></div>' +
+    '<div class="bg-amber-50 p-4 rounded-2xl border border-amber-200 text-center"><h4 class="text-gray-500 font-semibold text-xs uppercase">Sellers</h4><p id="directAdminSellerCount" class="text-2xl font-black text-amber-600 mt-1">0</p><p id="onlineSellersSub" class="text-[11px] text-emerald-700 font-bold mt-0.5">0 online</p></div>' +
     '<div class="bg-emerald-50 p-4 rounded-2xl border border-emerald-100 text-center"><h4 class="text-gray-500 font-semibold text-xs uppercase">Social Accounts</h4><p id="directAdminSocialCount" class="text-2xl font-black text-emerald-700 mt-1">0</p></div>' +
     '<div class="bg-orange-50 p-4 rounded-2xl border border-orange-100 text-center"><h4 class="text-gray-500 font-semibold text-xs uppercase">Products</h4><p id="directAdminProdCount" class="text-2xl font-black text-orange-600 mt-1">0</p></div>' +
     '</div>' +
@@ -1393,6 +1446,7 @@ app.get('/', function (req, res) {
     'var pendingAdminUser = null;' +
     'var pendingApprovalRequestId = null;' +
     'var approvalPollTimer = null;' +
+    'var adminStatsTimer = null;' +
     'var flashSecondsLeft = 3 * 3600 + 45 * 60 + 12;' +
     'try { cart = JSON.parse(localStorage.getItem("kadee_cart") || "[]"); } catch (e) { cart = []; }' +
     'try { wishlist = JSON.parse(localStorage.getItem("kadee_wishlist") || "[]"); } catch (e) { wishlist = []; }' +
@@ -1471,6 +1525,7 @@ app.get('/', function (req, res) {
     '  var adminBox = document.getElementById("adminDirectDashboard");' +
     '  if (sellerBtn) sellerBtn.classList.add("hidden");' +
     '  if (adminBox) adminBox.classList.add("hidden");' +
+    '  if (adminStatsTimer) { clearInterval(adminStatsTimer); adminStatsTimer = null; }' +
     '  if (currentUser) {' +
     '    document.getElementById("userDisplay").innerText = currentUser.name + " (" + currentUser.role + ")";' +
     '    document.getElementById("authBtn").classList.add("hidden");' +
@@ -1482,6 +1537,7 @@ app.get('/', function (req, res) {
     '      document.getElementById("categoryIconsRow").classList.add("hidden");' +
     '      adminBox.classList.remove("hidden");' +
     '      loadAdminDirectStats();' +
+    '      adminStatsTimer = setInterval(loadAdminDirectStats, 10000);' +
     '    } else if (currentUser.role === "seller") {' +
     '      sellerBtn.classList.remove("hidden");' +
     '    }' +
@@ -1491,8 +1547,20 @@ app.get('/', function (req, res) {
     '    document.getElementById("logoutBtn").classList.add("hidden");' +
     '  }' +
     '}' +
+    'function onlinePill(isOnline) {' +
+    '  return isOnline' +
+    '    ? "<span class=\\"px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800\\">ONLINE</span>"' +
+    '    : "<span class=\\"px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-200 text-gray-600\\">OFFLINE</span>";' +
+    '}' +
     'function loadAdminDirectStats() {' +
     '  fetch("/api/admin/stats").then(function (r) { return r.json(); }).then(function (stats) {' +
+    '    var oc = stats.onlineCounts || { total: 0, admins: 0, buyers: 0, sellers: 0 };' +
+    '    var badge = document.getElementById("liveOnlineBadge");' +
+    '    if (badge) badge.innerText = "Online Now: " + oc.total + " (Admins: " + oc.admins + ", Buyers: " + oc.buyers + ", Sellers: " + oc.sellers + ")";' +
+    '    document.getElementById("onlineTotalSub").innerText = oc.total + " online";' +
+    '    document.getElementById("onlineAdminsSub").innerText = oc.admins + " online";' +
+    '    document.getElementById("onlineBuyersSub").innerText = oc.buyers + " online";' +
+    '    document.getElementById("onlineSellersSub").innerText = oc.sellers + " online";' +
     '    document.getElementById("ownerIncomeAmount").innerText = "Rs. " + Number(stats.ownerIncome || 0).toLocaleString();' +
     '    document.getElementById("grossSalesAmount").innerText = "Rs. " + Number(stats.grossSales || 0).toLocaleString();' +
     '    document.getElementById("directAdminTotalUsers").innerText = stats.totalUsers || 0;' +
@@ -1503,7 +1571,7 @@ app.get('/', function (req, res) {
     '    document.getElementById("directAdminProdCount").innerText = stats.productCount || 0;' +
     '    var aBox = document.getElementById("adminAccountsList");' +
     '    aBox.innerHTML = (!stats.admins || stats.admins.length === 0) ? "<p class=\\"text-gray-400\\">No admins.</p>" : stats.admins.map(function (a) {' +
-    '      return "<div class=\\"bg-purple-50 p-3 rounded-xl border flex justify-between\\"><b>" + a.name + "</b><span>" + a.email + "</span></div>";' +
+    '      return "<div class=\\"bg-purple-50 p-3 rounded-xl border flex flex-wrap justify-between items-center gap-2\\"><b>" + a.name + "</b><div class=\\"flex items-center gap-2\\"><span>" + a.email + "</span>" + onlinePill(a.isOnline) + "</div></div>";' +
     '    }).join("");' +
     '    var sBox = document.getElementById("adminSellersList");' +
     '    if (!stats.sellers || stats.sellers.length === 0) {' +
@@ -1515,7 +1583,7 @@ app.get('/', function (req, res) {
     '          : "<div class=\\"mt-2 space-y-1\\">" + s.items.map(function (it) {' +
     '              return "<div class=\\"flex justify-between items-center bg-white px-3 py-1.5 rounded-lg border text-xs\\"><span class=\\"font-bold text-gray-800\\">" + it.title + "</span><span class=\\"font-black text-amber-700\\">Rs. " + Number(it.price).toLocaleString() + " (Stock: " + (it.stock || 0) + ")</span></div>";' +
     '            }).join("") + "</div>";' +
-    '        return "<div class=\\"bg-amber-50/70 p-4 rounded-2xl border border-amber-200\\"><div class=\\"flex flex-wrap justify-between items-center gap-2\\"><div><span class=\\"font-black text-gray-900\\">" + s.name + "</span> <span class=\\"text-xs text-gray-600\\">(" + s.email + ")</span></div><span class=\\"text-xs font-bold text-amber-900 bg-amber-100 px-3 py-1 rounded-full\\">Phone: " + (s.phone || "-") + " | Terms: " + (s.acceptedSellerTerms ? "OK" : "Pending") + "</span></div>" + itemsHtml + "</div>";' +
+    '        return "<div class=\\"bg-amber-50/70 p-4 rounded-2xl border border-amber-200\\"><div class=\\"flex flex-wrap justify-between items-center gap-2\\"><div><span class=\\"font-black text-gray-900\\">" + s.name + "</span> <span class=\\"text-xs text-gray-600\\">(" + s.email + ")</span></div><div class=\\"flex items-center gap-2\\">" + onlinePill(s.isOnline) + "<span class=\\"text-xs font-bold text-amber-900 bg-amber-100 px-3 py-1 rounded-full\\">Phone: " + (s.phone || "-") + " | Terms: " + (s.acceptedSellerTerms ? "OK" : "Pending") + "</span></div></div>" + itemsHtml + "</div>";' +
     '      }).join("");' +
     '    }' +
     '    var bBox = document.getElementById("adminBuyersList");' +
@@ -1523,12 +1591,12 @@ app.get('/', function (req, res) {
     '      bBox.innerHTML = "<p class=\\"text-gray-400\\">No registered buyers yet.</p>";' +
     '    } else {' +
     '      bBox.innerHTML = stats.buyers.map(function (b) {' +
-    '        return "<div class=\\"bg-blue-50/60 p-3.5 rounded-2xl border border-blue-100 flex flex-wrap justify-between items-center gap-2\\"><div><span class=\\"font-bold text-gray-900\\">" + b.name + "</span> <span class=\\"text-xs text-gray-600\\">(" + b.email + ")</span></div><span class=\\"text-xs font-bold text-blue-800 bg-blue-100 px-3 py-1 rounded-full\\">Provider: " + (b.authProvider || "local") + "</span></div>";' +
+    '        return "<div class=\\"bg-blue-50/60 p-3.5 rounded-2xl border border-blue-100 flex flex-wrap justify-between items-center gap-2\\"><div><span class=\\"font-bold text-gray-900\\">" + b.name + "</span> <span class=\\"text-xs text-gray-600\\">(" + b.email + ")</span></div><div class=\\"flex items-center gap-2\\">" + onlinePill(b.isOnline) + "<span class=\\"text-xs font-bold text-blue-800 bg-blue-100 px-3 py-1 rounded-full\\">Provider: " + (b.authProvider || "local") + "</span></div></div>";' +
     '      }).join("");' +
     '    }' +
     '    var socBox = document.getElementById("adminSocialList");' +
     '    socBox.innerHTML = (!stats.socialAccounts || stats.socialAccounts.length === 0) ? "<p class=\\"text-gray-400\\">No social accounts yet.</p>" : stats.socialAccounts.map(function (sc) {' +
-    '      return "<div class=\\"bg-emerald-50 p-3 rounded-xl border flex justify-between\\"><b>" + sc.name + "</b><span>" + sc.email + " (" + sc.authProvider + ")</span></div>";' +
+    '      return "<div class=\\"bg-emerald-50 p-3 rounded-xl border flex flex-wrap justify-between items-center gap-2\\"><b>" + sc.name + "</b><div class=\\"flex items-center gap-2\\"><span>" + sc.email + " (" + sc.authProvider + ")</span>" + onlinePill(sc.isOnline) + "</div></div>";' +
     '    }).join("");' +
     '    var oBox = document.getElementById("directAdminOrdersList");' +
     '    oBox.innerHTML = (!stats.orders || stats.orders.length === 0) ? "<p class=\\"text-gray-400\\">No orders yet.</p>" : stats.orders.map(function (o) {' +
@@ -1717,7 +1785,16 @@ app.get('/', function (req, res) {
     '  }' +
     '}' +
     'function cancelAdminSecurityProcess() { if (approvalPollTimer) clearInterval(approvalPollTimer); pendingAdminUser = null; pendingApprovalRequestId = null; closeModal("adminSecurityModal"); }' +
-    'function logout() { currentUser = null; try { localStorage.removeItem("kadee_user"); } catch (e) {} window.location.reload(); }' +
+    'function logout() {' +
+    '  var email = currentUser && currentUser.email ? currentUser.email : "";' +
+    '  fetch("/api/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: email }) })' +
+    '    .catch(function () {})' +
+    '    .finally(function () {' +
+    '      currentUser = null;' +
+    '      try { localStorage.removeItem("kadee_user"); } catch (e) {}' +
+    '      window.location.reload();' +
+    '    });' +
+    '}' +
     'function openSellerModal() { if (!currentUser || currentUser.role !== "seller") { alert("Seller account required."); return; } openModal("sellerModal"); }' +
     'function closeSellerModal() { closeModal("sellerModal"); }' +
     'function addNewProduct() {' +
